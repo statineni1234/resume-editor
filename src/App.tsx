@@ -23,6 +23,7 @@ import { CompilerSettingsButton } from './CompilerSettings';
 import { loadSettings, saveSettings, useResolvedEngine, warmBrowserEngine, type CompilerSettings } from './compile';
 import { extractKeywords, scoreEntry } from './keywords';
 import { letterTex, resumeTex, type FontFlavor } from './latex';
+import { DialogHost, ask, notify } from './dialog';
 import { exportJson, importJson, slug, uid, useResumeDoc } from './store';
 import { defaultLetter, sampleDoc } from './sample';
 import { BASE_JOB_ID, activeJob, jobLabel, type FitMode, type Job, type ResumeDoc, type Variant } from './types';
@@ -175,9 +176,9 @@ export default function App() {
     });
   }
 
-  function deleteJob() {
+  async function deleteJob() {
     if (job.id === BASE_JOB_ID) return;
-    if (!confirm(`Delete "${jobLabel(job)}" (its tailored resume and cover letter)?`)) return;
+    if (!(await ask(`Delete "${jobLabel(job)}" (its tailored resume and cover letter)?`))) return;
     update((d) => {
       d.jobs = d.jobs.filter((x) => x.id !== job.id);
       d.activeJobId = BASE_JOB_ID;
@@ -189,7 +190,7 @@ export default function App() {
     try {
       setDoc(await importJson(file));
     } catch (err) {
-      alert(`Could not import: ${(err as Error).message}`);
+      void notify(`Could not import: ${(err as Error).message}`);
     }
   }
 
@@ -275,8 +276,8 @@ export default function App() {
             </button>
             <button onClick={() => fileInput.current?.click()}>Import</button>
             <button
-              onClick={() => {
-                if (confirm('Replace everything with the sample resume?')) setDoc(sampleDoc());
+              onClick={async () => {
+                if (await ask('Replace everything (all jobs and letters) with the sample resume?')) setDoc(sampleDoc());
               }}
             >
               Reset
@@ -356,6 +357,7 @@ export default function App() {
         )}
       </div>
 
+      <DialogHost />
       <DragOverlay dropAnimation={null}>
         {active?.type === 'lib-entry' && (
           <div className="drag-ghost">

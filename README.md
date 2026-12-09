@@ -18,6 +18,7 @@ fit it to **1 or 2 pages**, and download the PDF. A second tab writes the matchi
 | Local | `npm install` then `npm start` | http://localhost:8080 | your `pdflatex` if installed, else in-browser |
 | Desktop app | `npm install` then `npm run desktop` | opens a window | your `pdflatex` if installed, else in-browser |
 | Development | `npm run dev` (and `npm run server` alongside) | http://localhost:5173 | either |
+| Self-contained static build | `npm run build:artifact` → `dist-artifact/` (~57 MB) | any static host | in-browser engine shipped beside the page, no outside requests |
 
 The **LaTeX** button in the toolbar picks the compiler: automatic (server when one answers, otherwise the
 browser), in-browser only, or a compile server at an address you give. The GitHub Pages site can use a Docker
