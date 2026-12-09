@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import type { DragData } from './App';
 import { newEntry, uid, type Mutator } from './store';
-import { FIELD_LABELS, KIND_LABELS, type Entry, type ResumeDoc, type Section, type SectionKind, type Variant } from './types';
+import { FIELD_LABELS, KIND_LABELS, activeJob, type Entry, type ResumeDoc, type Section, type SectionKind, type Variant } from './types';
 
 interface Props {
   doc: ResumeDoc;
@@ -10,19 +10,22 @@ interface Props {
   selectedEntryId: string | null;
   onSelectEntry: (id: string | null) => void;
   dragging: DragData | null;
+  /** Entry id -> how well it matches the target job (0..1), when a job description is set. */
+  scores: Map<string, number> | null;
 }
 
-export function Library({ doc, update, selectedEntryId, onSelectEntry, dragging }: Props) {
+export function Library({ doc, update, selectedEntryId, onSelectEntry, dragging, scores }: Props) {
   const { setNodeRef, isOver } = useDroppable({ id: 'library', data: { type: 'library' } satisfies DragData });
   const removing = dragging?.type === 'page-item' || dragging?.type === 'page-section';
   const [newKind, setNewKind] = useState<SectionKind>('experience');
   const [newTitle, setNewTitle] = useState('');
 
+  const job = activeJob(doc);
   const placed = new Map<string, Variant>();
-  for (const ps of doc.page) for (const it of ps.items) placed.set(it.entryId, it.variant);
+  for (const ps of job.page) for (const it of ps.items) placed.set(it.entryId, it.variant);
 
   return (
-    <aside ref={setNodeRef} className={`library no-print ${removing ? 'library-remove' : ''} ${isOver ? 'library-over' : ''}`}>
+    <div ref={setNodeRef} className={`library no-print ${removing ? 'library-remove' : ''} ${isOver ? 'library-over' : ''}`}>
       {removing && <div className="remove-hint">Drop here to remove from page</div>}
 
       <details className="card header-editor">
@@ -55,6 +58,7 @@ export function Library({ doc, update, selectedEntryId, onSelectEntry, dragging 
           placed={placed}
           selectedEntryId={selectedEntryId}
           onSelectEntry={onSelectEntry}
+          scores={scores}
         />
       ))}
 
@@ -80,7 +84,7 @@ export function Library({ doc, update, selectedEntryId, onSelectEntry, dragging 
           <button type="submit">Add</button>
         </div>
       </form>
-    </aside>
+    </div>
   );
 }
 
@@ -91,10 +95,13 @@ function LibrarySection(props: {
   placed: Map<string, Variant>;
   selectedEntryId: string | null;
   onSelectEntry: (id: string | null) => void;
+  scores: Map<string, number> | null;
 }) {
-  const { section, doc, update, placed, selectedEntryId, onSelectEntry } = props;
+  const { section, doc, update, placed, selectedEntryId, onSelectEntry, scores } = props;
+  const maxScore = scores ? Math.max(0.0001, ...scores.values()) : 1;
   const entries = doc.entries.filter((e) => e.sectionId === section.id);
-  const onPage = doc.page.some((p) => p.sectionId === section.id);
+  const job = activeJob(doc);
+  const onPage = job.page.some((p) => p.sectionId === section.id);
   const { setNodeRef, attributes, listeners, isDragging } = useDraggable({
     id: `libsec|${section.id}`,
     data: { type: 'lib-section', sectionId: section.id } satisfies DragData,
@@ -127,6 +134,7 @@ function LibrarySection(props: {
             entry={e}
             kind={section.kind}
             placedAs={placed.get(e.id)}
+            match={scores ? (scores.get(e.id) ?? 0) / maxScore : null}
             selected={selectedEntryId === e.id}
             onSelect={() => onSelectEntry(selectedEntryId === e.id ? null : e.id)}
             update={update}
@@ -148,14 +156,14 @@ function LibrarySection(props: {
           title="Put every entry of this section on the page (long versions)"
           onClick={() =>
             update((d) => {
-              let ps = d.page.find((p) => p.sectionId === section.id);
+              let ps = activeJob(d).page.find((p) => p.sectionId === section.id);
               if (!ps) {
                 ps = { id: uid('ps'), sectionId: section.id, items: [] };
-                d.page.push(ps);
+                activeJob(d).page.push(ps);
               }
               const target = ps;
               for (const en of d.entries.filter((x) => x.sectionId === section.id)) {
-                if (!d.page.some((p) => p.items.some((i) => i.entryId === en.id))) {
+                if (!activeJob(d).page.some((p) => p.items.some((i) => i.entryId === en.id))) {
                   target.items.push({ id: uid('pi'), entryId: en.id, variant: 'long' });
                 }
               }
@@ -171,7 +179,7 @@ function LibrarySection(props: {
             update((d) => {
               d.sections = d.sections.filter((s) => s.id !== section.id);
               d.entries = d.entries.filter((x) => x.sectionId !== section.id);
-              d.page = d.page.filter((p) => p.sectionId !== section.id);
+              for (const j of d.jobs) j.page = j.page.filter((p) => p.sectionId !== section.id);
             });
           }}
         >
@@ -204,11 +212,13 @@ function LibraryEntry(props: {
   entry: Entry;
   kind: SectionKind;
   placedAs: Variant | undefined;
+  /** Relevance to the target job relative to the best entry, 0..1; null when no job description. */
+  match: number | null;
   selected: boolean;
   onSelect: () => void;
   update: (fn: Mutator) => void;
 }) {
-  const { entry, kind, placedAs, selected, onSelect, update } = props;
+  const { entry, kind, placedAs, match, selected, onSelect, update } = props;
   const ref = useRef<HTMLLIElement>(null);
   useEffect(() => {
     if (selected) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -222,6 +232,15 @@ function LibraryEntry(props: {
           <span className="entry-title">{entry.title || 'Untitled'}</span>
           {entry.subtitle && <span className="entry-sub">{entry.subtitle}</span>}
         </button>
+        {match !== null && kind !== 'education' && (
+          <span
+            className="match"
+            title="How well this entry matches the job description (relative to your best match)"
+            style={{ '--m': match } as CSSProperties}
+          >
+            <span />
+          </span>
+        )}
         {placedAs && <span className={`placed placed-${placedAs}`} title={`On the page (${placedAs})`}>●</span>}
         <div className="chips">
           {hasBullets ? (
@@ -303,7 +322,7 @@ function EntryEditor({ entry, kind, update }: { entry: Entry; kind: SectionKind;
           onClick={() =>
             update((d) => {
               d.entries = d.entries.filter((x) => x.id !== entry.id);
-              for (const ps of d.page) ps.items = ps.items.filter((i) => i.entryId !== entry.id);
+              for (const j of d.jobs) for (const ps of j.page) ps.items = ps.items.filter((i) => i.entryId !== entry.id);
             })
           }
         >

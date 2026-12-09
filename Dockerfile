@@ -1,5 +1,5 @@
-# ---- build the static web app ----
-FROM node:22-alpine AS build
+# ---- build the web app ----
+FROM node:22-bookworm-slim AS build
 WORKDIR /app
 # The Electron binary is only needed for the desktop app, not in the container.
 ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1
@@ -8,7 +8,16 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-# ---- serve it ----
-FROM nginx:1.27-alpine
-COPY --from=build /app/dist /usr/share/nginx/html
-EXPOSE 80
+# ---- serve it, with native pdflatex for fast compiles ----
+FROM node:22-bookworm-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended lmodern \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY server ./server
+COPY --from=build /app/dist ./dist
+ENV PORT=8080
+EXPOSE 8080
+USER node
+CMD ["node", "server/index.mjs"]

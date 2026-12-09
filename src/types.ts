@@ -45,15 +45,47 @@ export interface Header {
 
 export type FitMode = 'off' | 1 | 2;
 
+export interface Letter {
+  date: string;
+  /** Recipient block, one line per line. */
+  recipient: string;
+  greeting: string;
+  /** Paragraphs separated by a blank line. {{company}}, {{role}} and {{name}} are filled in. */
+  body: string;
+  closing: string;
+}
+
+/** A target job: its own resume layout and cover letter. The first job is the base resume. */
+export interface Job {
+  id: string;
+  company: string;
+  role: string;
+  description: string;
+  page: PageSection[];
+  fit: FitMode;
+  /** Manual size used when fit is off (1 = normal). */
+  density: number;
+  letter: Letter;
+}
+
 export interface ResumeDoc {
-  version: 1;
+  version: 2;
   header: Header;
   sections: Section[];
   entries: Entry[];
-  page: PageSection[];
-  fit: FitMode;
-  /** Manual density used when fit is off (1 = normal). */
-  density: number;
+  jobs: Job[];
+  activeJobId: string;
+}
+
+export const BASE_JOB_ID = 'base';
+
+export function activeJob(doc: ResumeDoc): Job {
+  return doc.jobs.find((j) => j.id === doc.activeJobId) ?? doc.jobs[0];
+}
+
+export function jobLabel(job: Job): string {
+  if (job.id === BASE_JOB_ID) return 'Base resume';
+  return [job.company, job.role].filter(Boolean).join(' — ') || 'Untitled job';
 }
 
 export const KIND_LABELS: Record<SectionKind, string> = {

@@ -4,7 +4,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-
 import { CSS } from '@dnd-kit/utilities';
 import type { DragData } from './App';
 import type { Mutator } from './store';
-import { KIND_LABELS, type Entry, type PageSection, type PlacedItem, type ResumeDoc, type Section } from './types';
+import { KIND_LABELS, activeJob, type Entry, type PageSection, type PlacedItem, type ResumeDoc, type Section } from './types';
 
 /** US Letter, 0.5in margins, at the CSS 96px/in. */
 const PX_PER_IN = 96;
@@ -26,11 +26,12 @@ interface Props {
   active: DragData | null;
   selectedEntryId: string | null;
   onSelectEntry: (id: string | null) => void;
-  onMeasure: (pages: number, overflow: boolean) => void;
+  onMeasure: (pages: number, overflow: boolean, scale: number) => void;
 }
 
 export function Canvas(props: Props) {
   const { doc, update, entriesById, sectionsById, overId, active, onMeasure } = props;
+  const job = activeJob(doc);
   const contentRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   const [pages, setPages] = useState(1);
@@ -50,10 +51,10 @@ export function Canvas(props: Props) {
       el.style.setProperty('--s', String(s));
       return el.scrollHeight;
     };
-    let s = doc.density;
+    let s = job.density;
     let overflow = false;
-    if (doc.fit !== 'off') {
-      const limit = doc.fit * CONTENT_H - SAFETY_PX;
+    if (job.fit !== 'off') {
+      const limit = job.fit * CONTENT_H - SAFETY_PX;
       if (measure(MAX_SCALE) <= limit) s = MAX_SCALE;
       else if (measure(MIN_SCALE) > limit) {
         s = MIN_SCALE;
@@ -73,13 +74,13 @@ export function Canvas(props: Props) {
     const p = Math.max(1, Math.ceil((h - 1) / CONTENT_H));
     setScale(s);
     setPages(p);
-    onMeasureRef.current(p, overflow);
-  }, [doc, fontsReady]);
+    onMeasureRef.current(p, overflow, s);
+  }, [doc, job, fontsReady]);
 
   const isPageDrag = active?.type === 'lib-entry' || active?.type === 'lib-section';
 
   return (
-    <main className="canvas-wrap">
+    <div className="canvas-inner">
       <div
         className="sheet"
         style={{ width: `${PAGE_W_IN}in`, minHeight: `${pages * PAGE_H_IN}in`, padding: `${MARGIN_IN}in` }}
@@ -112,8 +113,8 @@ export function Canvas(props: Props) {
             </div>
           </header>
 
-          <SortableContext items={doc.page.map((p) => `psec|${p.id}`)} strategy={verticalListSortingStrategy}>
-            {doc.page.map((ps) => {
+          <SortableContext items={job.page.map((p) => `psec|${p.id}`)} strategy={verticalListSortingStrategy}>
+            {job.page.map((ps) => {
               const section = sectionsById.get(ps.sectionId);
               if (!section) return null;
               return (
@@ -132,12 +133,12 @@ export function Canvas(props: Props) {
             })}
           </SortableContext>
 
-          {doc.page.length === 0 && (
+          {job.page.length === 0 && (
             <div className="empty no-print">Drag sections and entries from the left to build your resume.</div>
           )}
         </div>
       </div>
-    </main>
+    </div>
   );
 }
 
@@ -174,7 +175,7 @@ function PageSectionView(props: {
           className="x no-print"
           title="Remove section from page"
           onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => update((d) => void (d.page = d.page.filter((p) => p.id !== ps.id)))}
+          onClick={() => update((d) => void (activeJob(d).page = activeJob(d).page.filter((p) => p.id !== ps.id)))}
         >
           ×
         </button>
@@ -224,7 +225,7 @@ function PageItemView(props: {
 
   const mutateItem = (fn: (it: PlacedItem) => void) =>
     update((d) => {
-      const it = d.page.find((p) => p.id === ps.id)?.items.find((i) => i.id === item.id);
+      const it = activeJob(d).page.find((p) => p.id === ps.id)?.items.find((i) => i.id === item.id);
       if (it) fn(it);
     });
 
@@ -248,7 +249,7 @@ function PageItemView(props: {
         onClick={(e) => {
           e.stopPropagation();
           update((d) => {
-            const p = d.page.find((x) => x.id === ps.id);
+            const p = activeJob(d).page.find((x) => x.id === ps.id);
             if (p) p.items = p.items.filter((i) => i.id !== item.id);
           });
         }}

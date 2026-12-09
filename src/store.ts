@@ -1,20 +1,47 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Entry, ResumeDoc, Section, SectionKind } from './types';
-import { sampleDoc } from './sample';
+import { BASE_JOB_ID, type Entry, type FitMode, type PageSection, type ResumeDoc, type Section, type SectionKind } from './types';
+import { defaultLetter, sampleDoc } from './sample';
 
-const STORAGE_KEY = 'resume-editor:doc:v1';
+const STORAGE_KEY = 'resume-editor:doc:v2';
 
 export function uid(prefix = 'id'): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+interface ResumeDocV1 {
+  version: 1;
+  header: ResumeDoc['header'];
+  sections: Section[];
+  entries: Entry[];
+  page: PageSection[];
+  fit: FitMode;
+  density: number;
+}
+
+/** Bring older saved documents up to the current shape. */
+export function migrate(raw: unknown): ResumeDoc {
+  const d = raw as ResumeDoc | ResumeDocV1;
+  if (!d || !Array.isArray(d.sections) || !Array.isArray(d.entries)) throw new Error('Not a resume-editor file');
+  if (d.version === 2) return d;
+  if (d.version === 1) {
+    return {
+      version: 2,
+      header: d.header,
+      sections: d.sections,
+      entries: d.entries,
+      activeJobId: BASE_JOB_ID,
+      jobs: [
+        { id: BASE_JOB_ID, company: '', role: '', description: '', page: d.page, fit: d.fit, density: d.density, letter: defaultLetter() },
+      ],
+    };
+  }
+  throw new Error('Unknown file version');
+}
+
 function load(): ResumeDoc {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as ResumeDoc;
-      if (parsed && parsed.version === 1) return parsed;
-    }
+    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem('resume-editor:doc:v1');
+    if (raw) return migrate(JSON.parse(raw));
   } catch {
     /* fall through to sample */
   }
@@ -64,18 +91,21 @@ export function newEntry(section: Section): Entry {
 }
 
 export function exportJson(doc: ResumeDoc) {
-  const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `${doc.header.name.replace(/\s+/g, '_') || 'resume'}.json`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  download(`${slug(doc.header.name)}.json`, JSON.stringify(doc, null, 2), 'application/json');
 }
 
 export async function importJson(file: File): Promise<ResumeDoc> {
-  const parsed = JSON.parse(await file.text()) as ResumeDoc;
-  if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.sections)) {
-    throw new Error('Not a resume-editor file');
-  }
-  return parsed;
+  return migrate(JSON.parse(await file.text()));
+}
+
+export function download(name: string, data: BlobPart, type: string) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+export function slug(s: string): string {
+  return s.trim().replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'resume';
 }
