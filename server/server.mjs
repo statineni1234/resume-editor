@@ -1,0 +1,232 @@
+// LaTeX compile server + static file host. No dependencies beyond Node and a TeX Live install.
+//
+// Speed tricks:
+//  1. The unchanging preamble (everything above STATIC_MARKER) is precompiled once into a format
+//     file with mylatexformat; each compile then skips loading packages (~2.5x faster).
+//  2. Single pdflatex pass in batch mode: the documents have no references, so one pass is enough.
+//  3. Fit-to-pages runs inside TeX (\rfit in src/latex.ts), so it is one compile, not one per guess.
+//  4. Compiles are cached by content hash.
+//  5. Superseded requests are dropped from the queue when the browser aborts them.
+import { createServer } from 'node:http';
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join, normalize, resolve } from 'node:path';
+
+const STATIC_MARKER = '% ==== END STATIC PREAMBLE ====';
+const MAX_BODY = 2 * 1024 * 1024;
+const TIMEOUT_MS = 20000;
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.wasm': 'application/wasm',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+};
+
+const sha = (s) => createHash('sha256').update(s).digest('hex').slice(0, 16);
+
+function run(cmd, args, cwd) {
+  return new Promise((res) => {
+    execFile(cmd, args, { cwd, timeout: TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 }, (err, stdout) =>
+      res({ ok: !err, out: String(stdout ?? ''), missing: err?.code === 'ENOENT' }),
+    );
+  });
+}
+
+export function createCompiler({ engine = 'pdflatex', workDir = join(tmpdir(), 'resume-latex') } = {}) {
+  const formats = new Map(); // preamble hash -> Promise<format name | null>
+  const pdfCache = new Map(); // tex hash -> { pdf, pages }
+  let queue = Promise.resolve();
+  let available = null;
+
+  async function isAvailable() {
+    if (available === null) {
+      const r = await run(engine, ['--version']);
+      available = r.ok ? r.out.split('\n')[0] : false;
+    }
+    return available;
+  }
+
+  function remember(map, key, value, max = 64) {
+    map.delete(key);
+    map.set(key, value);
+    if (map.size > max) map.delete(map.keys().next().value);
+  }
+
+  async function ensureFormat(texSrc) {
+    const i = texSrc.indexOf(STATIC_MARKER);
+    if (i < 0) return null;
+    const pre = texSrc.slice(0, i);
+    const key = sha(engine + pre);
+    if (!formats.has(key)) {
+      formats.set(
+        key,
+        (async () => {
+          const dir = join(workDir, 'fmt');
+          await mkdir(dir, { recursive: true });
+          const name = `pre-${key}`;
+          if (existsSync(join(dir, `${name}.fmt`))) return { dir, name };
+          await writeFile(join(dir, `${name}.tex`), `${pre}\\csname endofdump\\endcsname\n\\begin{document}\\end{document}\n`);
+          const t = Date.now();
+          const r = await run(engine, ['-ini', '-interaction=batchmode', `-jobname=${name}`, `&${engine}`, 'mylatexformat.ltx', `${name}.tex`], dir);
+          const ok = r.ok && existsSync(join(dir, `${name}.fmt`));
+          console.log(`[latex] ${ok ? 'built' : 'could not build'} preamble format ${name} in ${Date.now() - t}ms`);
+          return ok ? { dir, name } : null;
+        })(),
+      );
+    }
+    return formats.get(key);
+  }
+
+  /** One pdflatex run. Returns { pdf, pages } or throws with the relevant log lines. */
+  async function compileOnce(texSrc) {
+    const key = sha(texSrc);
+    const hit = pdfCache.get(key);
+    if (hit) return { ...hit, cached: true };
+
+    const fmt = await ensureFormat(texSrc);
+    const dir = join(workDir, 'jobs');
+    await mkdir(dir, { recursive: true });
+    let src = texSrc;
+    const args = ['-interaction=batchmode', '-halt-on-error', '-jobname=out'];
+    if (fmt) {
+      // The format already contains the preamble; mylatexformat skips it up to \endofdump.
+      src = `%&${fmt.name}\n` + texSrc.replace(STATIC_MARKER, '\\csname endofdump\\endcsname');
+      args.push(`-fmt=${fmt.name}`);
+    }
+    await writeFile(join(dir, 'main.tex'), src);
+    const env = fmt ? { TEXFORMATS: `${fmt.dir}:` } : {};
+    const r = await new Promise((res) =>
+      execFile(engine, [...args, 'main.tex'], { cwd: dir, timeout: TIMEOUT_MS, env: { ...process.env, ...env } }, (err) =>
+        res({ ok: !err }),
+      ),
+    );
+    const log = await readFile(join(dir, 'out.log'), 'utf8').catch(() => '');
+    const m = log.match(/Output written on out\.pdf \((\d+) pages?/);
+    if (!r.ok || !m) {
+      const err = new Error('LaTeX error');
+      err.log = extractErrors(log);
+      throw err;
+    }
+    const scale = log.match(/RFIT-SCALE=([0-9.]+)/);
+    const result = {
+      pdf: await readFile(join(dir, 'out.pdf')),
+      pages: Number(m[1]),
+      scale: scale ? Number(scale[1]) : null,
+      overflow: log.includes('RFIT-OVERFLOW'),
+    };
+    remember(pdfCache, key, result);
+    return { ...result, cached: false };
+  }
+
+  /** Serialize compiles: pdflatex is CPU-bound and shares a work directory. */
+  function enqueue(fn) {
+    const p = queue.then(fn, fn);
+    queue = p.catch(() => {});
+    return p;
+  }
+
+  return { isAvailable, compileOnce, enqueue, engine };
+}
+
+function extractErrors(log) {
+  const lines = log.split('\n');
+  const out = [];
+  lines.forEach((l, i) => {
+    if (l.startsWith('!')) out.push(...lines.slice(i, i + 3));
+  });
+  return out.join('\n').slice(0, 4000) || log.slice(-2000);
+}
+
+function cors(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Expose-Headers', 'X-Pages, X-Scale, X-Compile-Ms, X-Cached, X-Overflow');
+  // Lets the GitHub Pages site (https) talk to a compile server on this machine (Chrome's Private Network Access).
+  if (req.headers['access-control-request-private-network']) res.setHeader('Access-Control-Allow-Private-Network', 'true');
+}
+
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > MAX_BODY) throw new Error('Request too large');
+    chunks.push(c);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+export function startServer({ port = 8080, host = '0.0.0.0', staticDir, compiler = createCompiler() } = {}) {
+  const root = staticDir ? resolve(staticDir) : null;
+
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://x');
+    try {
+      if (url.pathname.startsWith('/api/')) {
+        cors(req, res);
+        if (req.method === 'OPTIONS') return res.writeHead(204).end();
+
+        if (url.pathname === '/api/health') {
+          const v = await compiler.isAvailable();
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify({ ok: !!v, engine: v || null }));
+        }
+
+        if (url.pathname === '/api/compile' && req.method === 'POST') {
+          const { tex } = JSON.parse(await readBody(req));
+          if (typeof tex !== 'string') throw new Error('Missing tex');
+          let closed = false;
+          res.on('close', () => (closed = true));
+          const t = Date.now();
+          try {
+            const r = await compiler.enqueue(() =>
+              closed ? Promise.reject(Object.assign(new Error('aborted'), { aborted: true })) : compiler.compileOnce(tex),
+            );
+            res.writeHead(200, {
+              'Content-Type': 'application/pdf',
+              'X-Pages': String(r.pages),
+              'X-Scale': String(r.scale ?? ''),
+              'X-Overflow': String(!!r.overflow),
+              'X-Cached': String(!!r.cached),
+              'X-Compile-Ms': String(Date.now() - t),
+            });
+            return res.end(r.pdf);
+          } catch (e) {
+            if (e.aborted) return res.destroy();
+            res.writeHead(422, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify({ error: e.message, log: e.log ?? '' }));
+          }
+        }
+        res.writeHead(404).end();
+        return;
+      }
+
+      if (!root) return res.writeHead(404).end();
+      // Static files (the built web app).
+      let file = normalize(join(root, decodeURIComponent(url.pathname)));
+      if (!file.startsWith(root)) return res.writeHead(403).end();
+      const st = await stat(file).catch(() => null);
+      if (!st) file = join(root, 'index.html');
+      else if (st.isDirectory()) file = join(file, 'index.html');
+      const data = await readFile(file);
+      res.writeHead(200, { 'Content-Type': MIME[extname(file)] ?? 'application/octet-stream' });
+      res.end(data);
+    } catch (e) {
+      if (!res.headersSent) res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: e.message }));
+    }
+  });
+
+  return new Promise((res) => server.listen(port, host, () => res(server)));
+}

@@ -1,8 +1,22 @@
-import type { ResumeDoc } from './types';
+import { BASE_JOB_ID, type Letter, type ResumeDoc } from './types';
+
+export function defaultLetter(): Letter {
+  return {
+    date: '',
+    recipient: 'Hiring Team\n{{company}}',
+    greeting: 'Dear Hiring Manager,',
+    body: [
+      'I am excited to apply for the {{role}} position at {{company}}. As a data analyst who turns scattered operational data into reporting people actually use, I would welcome the chance to bring that work to your team.',
+      'At Fiserv I unified performance metrics across dozens of data sources, automated the daily cross-team morning report, and rebuilt our capacity model with vector auto-regression to improve labor planning across multiple sites. I also built reusable Power BI report templates that cut manual report effort by 30%.',
+      'I would love to talk about how I can help {{company}} make faster, better-informed decisions. Thank you for your time and consideration.',
+    ].join('\n\n'),
+    closing: 'Sincerely,',
+  };
+}
 
 export function sampleDoc(): ResumeDoc {
   return {
-    version: 1,
+    version: 2,
     header: {
       name: 'Sanjay Tatineni',
       contacts: ['(832) 833-3388', 'statineni1@gmail.com', 'linkedin.com/in/sanjaytatineni'],
@@ -166,43 +180,53 @@ export function sampleDoc(): ResumeDoc {
         longBullets: ['Snowflake, AWS (S3, EC2, Lambda), Power Automate'],
       },
     ],
-    page: [
+    activeJobId: BASE_JOB_ID,
+    jobs: [
       {
-        id: 'p-exp',
-        sectionId: 'sec-exp',
-        items: [
-          { id: 'pi-1', entryId: 'e-fiserv-sr', variant: 'long' },
-          { id: 'pi-2', entryId: 'e-fiserv-intern', variant: 'long' },
-          { id: 'pi-3', entryId: 'e-harmony', variant: 'short' },
-        ],
-      },
-      {
-        id: 'p-proj',
-        sectionId: 'sec-proj',
-        items: [
-          { id: 'pi-4', entryId: 'e-proj-templates', variant: 'long' },
-          { id: 'pi-5', entryId: 'e-proj-kpi', variant: 'short' },
-        ],
-      },
-      {
-        id: 'p-edu',
-        sectionId: 'sec-edu',
-        items: [
-          { id: 'pi-6', entryId: 'e-utd', variant: 'long' },
-          { id: 'pi-7', entryId: 'e-tamu', variant: 'long' },
-        ],
-      },
-      {
-        id: 'p-skills',
-        sectionId: 'sec-skills',
-        items: [
-          { id: 'pi-8', entryId: 'e-sk-prog', variant: 'long' },
-          { id: 'pi-9', entryId: 'e-sk-viz', variant: 'long' },
-          { id: 'pi-10', entryId: 'e-sk-other', variant: 'long' },
+        id: BASE_JOB_ID,
+        company: '',
+        role: '',
+        description: '',
+        fit: 1,
+        density: 1,
+        letter: defaultLetter(),
+        page: [
+          {
+            id: 'p-exp',
+            sectionId: 'sec-exp',
+            items: [
+              { id: 'pi-1', entryId: 'e-fiserv-sr', variant: 'long' },
+              { id: 'pi-2', entryId: 'e-fiserv-intern', variant: 'long' },
+              { id: 'pi-3', entryId: 'e-harmony', variant: 'short' },
+            ],
+          },
+          {
+            id: 'p-proj',
+            sectionId: 'sec-proj',
+            items: [
+              { id: 'pi-4', entryId: 'e-proj-templates', variant: 'long' },
+              { id: 'pi-5', entryId: 'e-proj-kpi', variant: 'short' },
+            ],
+          },
+          {
+            id: 'p-edu',
+            sectionId: 'sec-edu',
+            items: [
+              { id: 'pi-6', entryId: 'e-utd', variant: 'long' },
+              { id: 'pi-7', entryId: 'e-tamu', variant: 'long' },
+            ],
+          },
+          {
+            id: 'p-skills',
+            sectionId: 'sec-skills',
+            items: [
+              { id: 'pi-8', entryId: 'e-sk-prog', variant: 'long' },
+              { id: 'pi-9', entryId: 'e-sk-viz', variant: 'long' },
+              { id: 'pi-10', entryId: 'e-sk-other', variant: 'long' },
+            ],
+          },
         ],
       },
     ],
-    fit: 1,
-    density: 1,
   };
 }

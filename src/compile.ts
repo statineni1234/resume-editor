@@ -1,0 +1,242 @@
+import { useEffect, useRef, useState } from 'react';
+import { parseFitLog, type FontFlavor } from './latex';
+
+/**
+ * Two ways to turn LaTeX into a PDF:
+ *  - "browser": TeX Live compiled to WebAssembly (Siglum), runs on the page itself. Works on
+ *    GitHub Pages with no install. Downloads the engine once (cached by the browser afterwards).
+ *  - "server": native pdflatex behind `npm run server` / Docker / the desktop app. ~5-10x faster.
+ * "auto" uses the server when one answers, otherwise the browser.
+ */
+export type EngineChoice = 'auto' | 'browser' | 'server';
+
+const KEY = 'resume-editor:compiler';
+export interface CompilerSettings {
+  choice: EngineChoice;
+  serverUrl: string;
+}
+export function loadSettings(): CompilerSettings {
+  try {
+    return { choice: 'auto', serverUrl: '', ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+  } catch {
+    return { choice: 'auto', serverUrl: '' };
+  }
+}
+export function saveSettings(s: CompilerSettings) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(s));
+  } catch {
+    /* storage may be unavailable */
+  }
+}
+
+export interface CompileOutput {
+  pdf: Blob;
+  pages: number;
+  scale: number | null;
+  overflow: boolean;
+  ms: number;
+  cached: boolean;
+  engine: 'browser' | 'server';
+}
+
+export class LatexError extends Error {
+  constructor(
+    message: string,
+    public log: string,
+  ) {
+    super(message);
+  }
+}
+
+// ---------- native server ----------
+
+export async function serverHealth(url: string): Promise<string | null> {
+  try {
+    const r = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(2500) });
+    if (!r.ok) return null;
+    const j = (await r.json()) as { ok: boolean; engine: string };
+    return j.ok ? j.engine : null;
+  } catch {
+    return null;
+  }
+}
+
+async function compileOnServer(url: string, tex: string, signal: AbortSignal): Promise<CompileOutput> {
+  const t = performance.now();
+  const r = await fetch(`${url}/api/compile`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tex }),
+    signal,
+  });
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({ error: `HTTP ${r.status}`, log: '' }));
+    throw new LatexError(j.error, j.log ?? '');
+  }
+  const h = (k: string) => r.headers.get(k) ?? '';
+  return {
+    pdf: await r.blob(),
+    pages: Number(h('X-Pages')),
+    scale: h('X-Scale') ? Number(h('X-Scale')) : null,
+    overflow: h('X-Overflow') === 'true',
+    ms: Math.round(performance.now() - t),
+    cached: h('X-Cached') === 'true',
+    engine: 'server',
+  };
+}
+
+// ---------- in-browser WebAssembly ----------
+
+type Siglum = import('@siglum/engine').SiglumCompiler;
+let browserCompiler: Promise<Siglum> | null = null;
+let browserQueue: Promise<unknown> = Promise.resolve();
+const browserCache = new Map<string, Omit<CompileOutput, 'ms' | 'cached'>>();
+
+export type BrowserEngineState = 'cold' | 'loading' | 'ready' | 'failed';
+let browserState: BrowserEngineState = 'cold';
+const stateListeners = new Set<(s: BrowserEngineState) => void>();
+function setBrowserState(s: BrowserEngineState) {
+  browserState = s;
+  stateListeners.forEach((l) => l(s));
+}
+export function useBrowserEngineState(): BrowserEngineState {
+  const [s, set] = useState(browserState);
+  useEffect(() => {
+    stateListeners.add(set);
+    return () => void stateListeners.delete(set);
+  }, []);
+  return s;
+}
+
+/** Start downloading and warming the engine (call early so the first compile is quick). */
+export function warmBrowserEngine(): Promise<Siglum> {
+  if (!browserCompiler) {
+    setBrowserState('loading');
+    browserCompiler = (async () => {
+      const [{ SiglumCompiler, resolveRuntime }, { default: workerUrl }] = await Promise.all([
+        import('@siglum/engine'),
+        import('@siglum/engine/worker?url'),
+      ]);
+      const runtime = await resolveRuntime();
+      const c = new SiglumCompiler({ ...runtime, workerUrl });
+      await c.init();
+      return c;
+    })().then(
+      (c) => {
+        setBrowserState('ready');
+        return c;
+      },
+      (e) => {
+        browserCompiler = null;
+        setBrowserState('failed');
+        throw e;
+      },
+    );
+  }
+  return browserCompiler;
+}
+
+async function compileInBrowser(tex: string, signal: AbortSignal): Promise<CompileOutput> {
+  const t = performance.now();
+  const hit = browserCache.get(tex);
+  if (hit) return { ...hit, ms: 0, cached: true };
+  // One compile at a time; a request superseded while waiting is skipped.
+  const run = browserQueue.then(async () => {
+    if (signal.aborted) throw new DOMException('aborted', 'AbortError');
+    const c = await warmBrowserEngine();
+    if (signal.aborted) throw new DOMException('aborted', 'AbortError');
+    const r = await c.compile(tex, { engine: 'pdflatex' });
+    if (!r.success) throw new LatexError(r.error, r.log ?? '');
+    const fit = parseFitLog(r.log ?? '');
+    const out = {
+      pdf: new Blob([r.pdf], { type: 'application/pdf' }),
+      pages: fit.pages ?? 1,
+      scale: fit.scale,
+      overflow: fit.overflow,
+      engine: 'browser' as const,
+    };
+    browserCache.set(tex, out);
+    if (browserCache.size > 24) browserCache.delete(browserCache.keys().next().value!);
+    return out;
+  });
+  browserQueue = run.catch(() => {});
+  const out = await run;
+  return { ...out, ms: Math.round(performance.now() - t), cached: false };
+}
+
+// ---------- hook ----------
+
+export type CompileState =
+  | { state: 'idle' }
+  | { state: 'compiling'; last?: CompileOutput & { url: string } }
+  | { state: 'done'; result: CompileOutput & { url: string } }
+  | { state: 'error'; message: string; log: string; last?: CompileOutput & { url: string } };
+
+/** Which engine "auto" resolves to, re-checked when settings change. */
+export function useResolvedEngine(settings: CompilerSettings): { engine: 'browser' | 'server' | null; serverVersion: string | null } {
+  const [serverVersion, setServerVersion] = useState<string | null>(null);
+  const [checked, setChecked] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setChecked(false);
+    // A static host (GitHub Pages) has no compile server of its own: don't probe it.
+    const staticHost = !settings.serverUrl && /\.github\.io$/.test(location.hostname);
+    if (settings.choice === 'browser' || (settings.choice === 'auto' && staticHost)) {
+      setServerVersion(null);
+      setChecked(true);
+      return;
+    }
+    void serverHealth(settings.serverUrl).then((v) => {
+      if (!live) return;
+      setServerVersion(v);
+      setChecked(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [settings.choice, settings.serverUrl]);
+  if (!checked) return { engine: null, serverVersion };
+  if (settings.choice === 'browser') return { engine: 'browser', serverVersion };
+  if (settings.choice === 'server') return { engine: 'server', serverVersion };
+  return { engine: serverVersion ? 'server' : 'browser', serverVersion };
+}
+
+export function fontFor(engine: 'browser' | 'server'): FontFlavor {
+  return engine === 'server' ? 'charter' : 'xcharter';
+}
+
+/** Compile whenever `tex` changes (debounced); an edit aborts the compile it supersedes. */
+export function useLatexCompile(engine: 'browser' | 'server' | null, serverUrl: string, tex: string | null, delay = 400): CompileState {
+  const [st, setSt] = useState<CompileState>({ state: 'idle' });
+  const last = useRef<(CompileOutput & { url: string }) | undefined>(undefined);
+
+  useEffect(() => {
+    if (!engine || tex === null) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(async () => {
+      setSt({ state: 'compiling', last: last.current });
+      try {
+        const r = engine === 'server' ? await compileOnServer(serverUrl, tex, ctrl.signal) : await compileInBrowser(tex, ctrl.signal);
+        if (ctrl.signal.aborted) return;
+        if (last.current) URL.revokeObjectURL(last.current.url);
+        last.current = { ...r, url: URL.createObjectURL(r.pdf) };
+        setSt({ state: 'done', result: last.current });
+      } catch (e) {
+        if ((e as Error).name === 'AbortError' || ctrl.signal.aborted) return;
+        setSt({
+          state: 'error',
+          message: e instanceof LatexError ? e.message : `Compile failed: ${(e as Error).message}`,
+          log: e instanceof LatexError ? e.log : '',
+          last: last.current,
+        });
+      }
+    }, delay);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [engine, serverUrl, tex, delay]);
+
+  return st;
+}

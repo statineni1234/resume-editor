@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -16,9 +16,18 @@ import {
 import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { Library } from './Library';
 import { Canvas } from './Canvas';
-import { exportJson, importJson, uid, useResumeDoc } from './store';
-import { sampleDoc } from './sample';
-import type { FitMode, ResumeDoc, Variant } from './types';
+import { JobPanel } from './JobPanel';
+import { LetterEditor, LetterPreview } from './LetterTab';
+import { Output, type View } from './Output';
+import { CompilerSettingsButton } from './CompilerSettings';
+import { loadSettings, saveSettings, useResolvedEngine, warmBrowserEngine, type CompilerSettings } from './compile';
+import { extractKeywords, scoreEntry } from './keywords';
+import { letterTex, resumeTex, type FontFlavor } from './latex';
+import { exportJson, importJson, slug, uid, useResumeDoc } from './store';
+import { defaultLetter, sampleDoc } from './sample';
+import { BASE_JOB_ID, activeJob, jobLabel, type FitMode, type Job, type ResumeDoc, type Variant } from './types';
+
+type Tab = 'resume' | 'letter';
 
 export type DragData =
   | { type: 'lib-entry'; entryId: string; variant: Variant }
@@ -71,12 +80,24 @@ const collision: CollisionDetection = (args) => {
 
 export default function App() {
   const { doc, setDoc, update } = useResumeDoc();
+  const job = activeJob(doc);
+  const [tab, setTab] = useState<Tab>(() => (location.hash === '#cover-letter' ? 'letter' : 'resume'));
+  const [view, setView] = useState<View>('preview');
   const [active, setActive] = useState<DragData | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
-  const [pages, setPages] = useState(1);
-  const [overflow, setOverflow] = useState(false);
+  const [settings, setSettings] = useState<CompilerSettings>(loadSettings);
   const fileInput = useRef<HTMLInputElement>(null);
+  const { engine, serverVersion } = useResolvedEngine(settings);
+
+  useEffect(() => saveSettings(settings), [settings]);
+  useEffect(() => {
+    history.replaceState(null, '', tab === 'letter' ? '#cover-letter' : '#resume');
+  }, [tab]);
+  // Start fetching the in-browser engine right away so the first PDF is quick.
+  useEffect(() => {
+    if (engine === 'browser') void warmBrowserEngine().catch(() => {});
+  }, [engine]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -85,14 +106,22 @@ export default function App() {
 
   const entriesById = useMemo(() => new Map(doc.entries.map((e) => [e.id, e])), [doc.entries]);
   const sectionsById = useMemo(() => new Map(doc.sections.map((s) => [s.id, s])), [doc.sections]);
+  const keywords = useMemo(() => extractKeywords(job.description, [job.company]), [job.description, job.company]);
+  const scores = useMemo(
+    () => (keywords.length ? new Map(doc.entries.map((e) => [e.id, scoreEntry(e, keywords)])) : null),
+    [doc.entries, keywords],
+  );
 
-  function onDragStart(e: DragStartEvent) {
-    setActive(e.active.data.current as DragData);
-  }
-
-  function onDragOver(e: DragOverEvent) {
-    setOverId(e.over ? String(e.over.id) : null);
-  }
+  const makeResumeTex = useCallback(
+    (font: FontFlavor) =>
+      resumeTex(doc, job, { font, pages: job.fit === 'off' ? null : job.fit, scale: job.density, min: 0.72, max: 1.12 }),
+    [doc, job],
+  );
+  const makeLetterTex = useCallback(
+    (font: FontFlavor) => letterTex(doc, job, { font, pages: 1, scale: 1, min: 0.85, max: 1 }),
+    [doc, job],
+  );
+  const baseName = slug([doc.header.name, job.id === BASE_JOB_ID ? '' : job.company].filter(Boolean).join(' '));
 
   function onDragEnd(e: DragEndEvent) {
     setActive(null);
@@ -102,42 +131,56 @@ export default function App() {
     if (!a || !o) return;
 
     update((d) => {
+      const j = activeJob(d);
       switch (a.type) {
         case 'lib-entry':
-          placeEntry(d, a.entryId, a.variant, o);
+          placeEntry(d, j, a.entryId, a.variant, o);
           break;
         case 'lib-section':
-          placeSection(d, a.sectionId, o);
+          placeSection(j, a.sectionId, o);
           break;
         case 'page-section': {
-          const from = d.page.findIndex((p) => p.id === a.psId);
-          if (o.type === 'library') {
-            d.page.splice(from, 1);
-          } else if (o.type === 'page-section') {
-            const to = d.page.findIndex((p) => p.id === o.psId);
-            d.page = arrayMove(d.page, from, to);
-          }
+          const from = j.page.findIndex((p) => p.id === a.psId);
+          if (o.type === 'library') j.page.splice(from, 1);
+          else if (o.type === 'page-section') j.page = arrayMove(j.page, from, j.page.findIndex((p) => p.id === o.psId));
           break;
         }
         case 'page-item': {
-          const ps = d.page.find((p) => p.id === a.psId);
+          const ps = j.page.find((p) => p.id === a.psId);
           if (!ps) return;
           const from = ps.items.findIndex((i) => i.id === a.itemId);
-          if (o.type === 'library') {
-            ps.items.splice(from, 1);
-          } else if (o.type === 'page-item' && o.psId === a.psId) {
-            const to = ps.items.findIndex((i) => i.id === o.itemId);
-            ps.items = arrayMove(ps.items, from, to);
-          }
+          if (o.type === 'library') ps.items.splice(from, 1);
+          else if (o.type === 'page-item' && o.psId === a.psId)
+            ps.items = arrayMove(ps.items, from, ps.items.findIndex((i) => i.id === o.itemId));
           break;
         }
       }
     });
   }
 
-  function setFit(fit: FitMode) {
+  function newJob() {
+    const id = uid('job');
     update((d) => {
-      d.fit = fit;
+      const from = activeJob(d);
+      const copy: Job = {
+        ...structuredClone(from),
+        id,
+        company: '',
+        role: '',
+        description: '',
+        letter: structuredClone(d.jobs.find((x) => x.id === BASE_JOB_ID)?.letter ?? defaultLetter()),
+      };
+      d.jobs.push(copy);
+      d.activeJobId = id;
+    });
+  }
+
+  function deleteJob() {
+    if (job.id === BASE_JOB_ID) return;
+    if (!confirm(`Delete "${jobLabel(job)}" (its tailored resume and cover letter)?`)) return;
+    update((d) => {
+      d.jobs = d.jobs.filter((x) => x.id !== job.id);
+      d.activeJobId = BASE_JOB_ID;
     });
   }
 
@@ -160,8 +203,8 @@ export default function App() {
     <DndContext
       sensors={sensors}
       collisionDetection={collision}
-      onDragStart={onDragStart}
-      onDragOver={onDragOver}
+      onDragStart={(e: DragStartEvent) => setActive(e.active.data.current as DragData)}
+      onDragOver={(e: DragOverEvent) => setOverId(e.over ? String(e.over.id) : null)}
       onDragEnd={onDragEnd}
       onDragCancel={() => {
         setActive(null);
@@ -171,41 +214,65 @@ export default function App() {
       <div className="app">
         <header className="toolbar no-print">
           <div className="brand">Resume Playground</div>
-          <div className="toolbar-group" role="group" aria-label="Fit to pages">
-            <span className="toolbar-label">Fit to</span>
-            {fitOptions.map((f) => (
-              <button
-                key={String(f.value)}
-                className={`seg ${doc.fit === f.value ? 'seg-on' : ''}`}
-                onClick={() => setFit(f.value)}
-              >
-                {f.label}
+          <nav className="tabs" role="tablist">
+            <button role="tab" aria-selected={tab === 'resume'} className={`tab ${tab === 'resume' ? 'tab-on' : ''}`} onClick={() => setTab('resume')}>
+              Resume
+            </button>
+            <button role="tab" aria-selected={tab === 'letter'} className={`tab ${tab === 'letter' ? 'tab-on' : ''}`} onClick={() => setTab('letter')}>
+              Cover letter
+            </button>
+          </nav>
+          <div className="toolbar-group job-picker">
+            <span className="toolbar-label">For</span>
+            <select value={job.id} onChange={(e) => update((d) => void (d.activeJobId = e.target.value))}>
+              {doc.jobs.map((j) => (
+                <option key={j.id} value={j.id}>
+                  {jobLabel(j)}
+                </option>
+              ))}
+            </select>
+            <button onClick={newJob} title="Start a tailored copy of the current resume for a new application">
+              + New job
+            </button>
+            {job.id !== BASE_JOB_ID && (
+              <button className="danger" onClick={deleteJob}>
+                Delete
               </button>
-            ))}
-            {doc.fit === 'off' && (
-              <label className="density">
-                Size
-                <input
-                  type="range"
-                  min={0.7}
-                  max={1.2}
-                  step={0.01}
-                  value={doc.density}
-                  onChange={(ev) => update((d) => void (d.density = Number(ev.target.value)))}
-                />
-                <span>{Math.round(doc.density * 100)}%</span>
-              </label>
             )}
           </div>
-          <div className={`page-count ${overflow ? 'warn' : ''}`}>
-            {pages} page{pages === 1 ? '' : 's'}
-            {overflow && ' — too much content to fit; switch some entries to Short'}
-          </div>
+          {tab === 'resume' && (
+            <div className="toolbar-group" role="group" aria-label="Fit to pages">
+              <span className="toolbar-label">Fit to</span>
+              {fitOptions.map((f) => (
+                <button
+                  key={String(f.value)}
+                  className={`seg ${job.fit === f.value ? 'seg-on' : ''}`}
+                  onClick={() => update((d) => void (activeJob(d).fit = f.value))}
+                >
+                  {f.label}
+                </button>
+              ))}
+              {job.fit === 'off' && (
+                <label className="density">
+                  Size
+                  <input
+                    type="range"
+                    min={0.7}
+                    max={1.2}
+                    step={0.01}
+                    value={job.density}
+                    onChange={(ev) => update((d) => void (activeJob(d).density = Number(ev.target.value)))}
+                  />
+                  <span>{Math.round(job.density * 100)}%</span>
+                </label>
+              )}
+            </div>
+          )}
           <div className="toolbar-group right">
-            <button onClick={() => window.print()} className="primary">
-              Print / Save PDF
+            <CompilerSettingsButton settings={settings} onChange={setSettings} engine={engine} serverVersion={serverVersion} />
+            <button onClick={() => exportJson(doc)} title="Save everything (all jobs) to a JSON file">
+              Export
             </button>
-            <button onClick={() => exportJson(doc)}>Export</button>
             <button onClick={() => fileInput.current?.click()}>Import</button>
             <button
               onClick={() => {
@@ -227,28 +294,66 @@ export default function App() {
           </div>
         </header>
 
-        <Library
-          doc={doc}
-          update={update}
-          selectedEntryId={selectedEntryId}
-          onSelectEntry={setSelectedEntryId}
-          dragging={active}
-        />
-
-        <Canvas
-          doc={doc}
-          update={update}
-          entriesById={entriesById}
-          sectionsById={sectionsById}
-          overId={overId}
-          active={active}
-          selectedEntryId={selectedEntryId}
-          onSelectEntry={setSelectedEntryId}
-          onMeasure={(p, over) => {
-            setPages(p);
-            setOverflow(over);
-          }}
-        />
+        {tab === 'resume' ? (
+          <>
+            <aside className="left no-print">
+              <JobPanel doc={doc} update={update} keywords={keywords} showTailor />
+              <Library
+                doc={doc}
+                update={update}
+                selectedEntryId={selectedEntryId}
+                onSelectEntry={setSelectedEntryId}
+                dragging={active}
+                scores={scores}
+              />
+            </aside>
+            <Output
+              key="resume"
+              engine={engine}
+              serverUrl={settings.serverUrl}
+              makeTex={makeResumeTex}
+              fileBase={`${baseName}_Resume`}
+              view={view}
+              onView={setView}
+              previewLabel="Edit"
+              preview={
+                <Canvas
+                  doc={doc}
+                  update={update}
+                  entriesById={entriesById}
+                  sectionsById={sectionsById}
+                  overId={overId}
+                  active={active}
+                  selectedEntryId={selectedEntryId}
+                  onSelectEntry={setSelectedEntryId}
+                  onMeasure={() => {}}
+                />
+              }
+            />
+          </>
+        ) : (
+          <>
+            <aside className="left no-print">
+              <JobPanel doc={doc} update={update} keywords={keywords} showTailor={false} />
+              <LetterEditor doc={doc} update={update} keywords={keywords} />
+            </aside>
+            <Output
+              key="letter"
+              engine={engine}
+              serverUrl={settings.serverUrl}
+              makeTex={makeLetterTex}
+              fileBase={`${baseName}_Cover_Letter`}
+              view={view}
+              onView={setView}
+              previewLabel="Preview"
+              preview={
+                <div className="canvas-inner">
+                  <LetterPreview doc={doc} />
+                </div>
+              }
+            />
+          </>
+        )}
       </div>
 
       <DragOverlay dropAnimation={null}>
@@ -258,23 +363,21 @@ export default function App() {
             <span className={`chip chip-${active.variant}`}>{active.variant}</span>
           </div>
         )}
-        {active?.type === 'lib-section' && (
-          <div className="drag-ghost">{sectionsById.get(active.sectionId)?.title} section</div>
-        )}
+        {active?.type === 'lib-section' && <div className="drag-ghost">{sectionsById.get(active.sectionId)?.title} section</div>}
       </DragOverlay>
     </DndContext>
   );
 }
 
 /** Put a library entry on the page inside the page section for its library section. */
-function placeEntry(d: ResumeDoc, entryId: string, variant: Variant, over: DragData) {
+function placeEntry(d: ResumeDoc, job: Job, entryId: string, variant: Variant, over: DragData) {
   const entry = d.entries.find((e) => e.id === entryId);
   if (!entry) return;
 
   // An entry appears on the page at most once: dragging it again moves it / switches version.
-  for (const ps of d.page) ps.items = ps.items.filter((i) => i.entryId !== entryId);
+  for (const ps of job.page) ps.items = ps.items.filter((i) => i.entryId !== entryId);
 
-  let ps = d.page.find((p) => p.sectionId === entry.sectionId);
+  let ps = job.page.find((p) => p.sectionId === entry.sectionId);
   let index = ps ? ps.items.length : 0;
 
   if (over.type === 'page-item' && ps && over.psId === ps.id) {
@@ -284,23 +387,23 @@ function placeEntry(d: ResumeDoc, entryId: string, variant: Variant, over: DragD
 
   if (!ps) {
     ps = { id: uid('ps'), sectionId: entry.sectionId, items: [] };
-    let at = d.page.length;
+    let at = job.page.length;
     if (over.type === 'page-section' || over.type === 'page-item') {
-      at = d.page.findIndex((p) => p.id === over.psId) + 1;
+      at = job.page.findIndex((p) => p.id === over.psId) + 1;
     }
-    d.page.splice(at, 0, ps);
+    job.page.splice(at, 0, ps);
     index = 0;
   }
   ps.items.splice(index, 0, { id: uid('pi'), entryId, variant });
 }
 
-function placeSection(d: ResumeDoc, sectionId: string, over: DragData) {
-  const existing = d.page.findIndex((p) => p.sectionId === sectionId);
-  const ps = existing >= 0 ? d.page.splice(existing, 1)[0] : { id: uid('ps'), sectionId, items: [] };
-  let at = d.page.length;
+function placeSection(job: Job, sectionId: string, over: DragData) {
+  const existing = job.page.findIndex((p) => p.sectionId === sectionId);
+  const ps = existing >= 0 ? job.page.splice(existing, 1)[0] : { id: uid('ps'), sectionId, items: [] };
+  let at = job.page.length;
   if (over.type === 'page-section') {
-    at = d.page.findIndex((p) => p.id === over.psId);
-    if (at < 0) at = d.page.length;
+    at = job.page.findIndex((p) => p.id === over.psId);
+    if (at < 0) at = job.page.length;
   }
-  d.page.splice(at, 0, ps);
+  job.page.splice(at, 0, ps);
 }
