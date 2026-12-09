@@ -7,6 +7,12 @@ For each application, paste the job description: the app highlights which keywor
 ranks your entries by relevance, and can **auto-tailor** the page. Drag entries on and off the page,
 fit it to **1 or 2 pages**, and download the PDF. A second tab writes the matching **cover letter**.
 
+![Resume tab: a resume tailored to a job posting, compiled with LaTeX](docs/screenshots/resume.png)
+
+![Cover letter tab](docs/screenshots/cover-letter.png)
+
+<sub>Screenshots use made-up example data.</sub>
+
 **Live site:** https://statineni1234.github.io/resume-editor/ (after GitHub Pages is turned on, see below)
 
 ## Ways to run it

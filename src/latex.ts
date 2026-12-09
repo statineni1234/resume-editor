@@ -211,10 +211,16 @@ ${body.join('\n')}
 }
 
 export function fillPlaceholders(s: string, doc: ResumeDoc, job: Job): string {
-  return s
-    .replace(/\{\{\s*company\s*\}\}/gi, job.company || 'your company')
-    .replace(/\{\{\s*role\s*\}\}/gi, job.role || 'open')
-    .replace(/\{\{\s*name\s*\}\}/gi, doc.header.name);
+  const values: Record<string, string> = {
+    company: job.company || 'your company',
+    role: job.role || 'open',
+    name: doc.header.name,
+  };
+  // A value ending in a period ("Acme Co.") swallows the sentence's own period.
+  return s.replace(/\{\{\s*(company|role|name)\s*\}\}(\.?)/gi, (_, key: string, dot: string) => {
+    const v = values[key.toLowerCase()];
+    return v + (dot && !v.endsWith('.') ? dot : '');
+  });
 }
 
 export function letterDate(date: string): string {
