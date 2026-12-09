@@ -89,6 +89,26 @@ async function compileOnServer(url: string, tex: string, signal: AbortSignal): P
 // ---------- in-browser WebAssembly ----------
 
 type Siglum = import('@siglum/engine').SiglumCompiler;
+
+/**
+ * Where the engine's files live. Normally Siglum's public service; a build for a sandbox that
+ * can't reach other sites (a Claude artifact) ships them beside the page instead:
+ * `VITE_SIGLUM_LOCAL=<folder> npm run build`, then copy the runtime into dist/<folder>
+ * (scripts/fetch-siglum-runtime.sh).
+ */
+const LOCAL_RUNTIME = import.meta.env.VITE_SIGLUM_LOCAL as string | undefined;
+export const IS_STATIC_BUILD = !!LOCAL_RUNTIME;
+function localRuntime(folder: string) {
+  const base = new URL(folder.replace(/\/?$/, '/'), location.href).href.replace(/\/$/, '');
+  return {
+    bundlesUrl: `${base}/bundles`,
+    wasmUrl: `${base}/wasm/busytex.wasm`,
+    jsUrl: `${base}/wasm/busytex.js`,
+    // Package archives are fetched from <ctanProxyUrl>/api/texlive/<name>.
+    ctanProxyUrl: base,
+    xzwasmUrl: `${base}/xzwasm.js`,
+  };
+}
 let browserCompiler: Promise<Siglum> | null = null;
 let browserQueue: Promise<unknown> = Promise.resolve();
 const browserCache = new Map<string, Omit<CompileOutput, 'ms' | 'cached'>>();
@@ -118,8 +138,17 @@ export function warmBrowserEngine(): Promise<Siglum> {
         import('@siglum/engine'),
         import('@siglum/engine/worker?url'),
       ]);
-      const runtime = await resolveRuntime();
-      const c = new SiglumCompiler({ ...runtime, workerUrl });
+      let runtime, worker = workerUrl;
+      if (LOCAL_RUNTIME) {
+        runtime = localRuntime(LOCAL_RUNTIME);
+        const { installSandboxFetch, workerWrapper } = await import('./sandboxFetch');
+        installSandboxFetch(runtime.ctanProxyUrl);
+        const code = workerWrapper(runtime.ctanProxyUrl, new URL(workerUrl, location.href).href);
+        worker = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+      } else {
+        runtime = await resolveRuntime();
+      }
+      const c = new SiglumCompiler({ ...runtime, workerUrl: worker });
       await c.init();
       return c;
     })().then(
@@ -181,7 +210,7 @@ export function useResolvedEngine(settings: CompilerSettings): { engine: 'browse
     let live = true;
     setChecked(false);
     // A static host (GitHub Pages) has no compile server of its own: don't probe it.
-    const staticHost = !settings.serverUrl && /\.github\.io$/.test(location.hostname);
+    const staticHost = !settings.serverUrl && (IS_STATIC_BUILD || /\.github\.io$/.test(location.hostname));
     if (settings.choice === 'browser' || (settings.choice === 'auto' && staticHost)) {
       setServerVersion(null);
       setChecked(true);
@@ -226,7 +255,12 @@ export function useLatexCompile(engine: 'browser' | 'server' | null, serverUrl: 
         if ((e as Error).name === 'AbortError' || ctrl.signal.aborted) return;
         setSt({
           state: 'error',
-          message: e instanceof LatexError ? e.message : `Compile failed: ${(e as Error).message}`,
+          message:
+            e instanceof LatexError
+              ? e.message
+              : engine === 'browser'
+                ? "Couldn't load the in-browser LaTeX engine — this page may not be allowed to reach the internet. Use Copy LaTeX, or open the GitHub Pages or desktop version."
+                : `Compile server unreachable: ${(e as Error).message}`,
           log: e instanceof LatexError ? e.log : '',
           last: last.current,
         });

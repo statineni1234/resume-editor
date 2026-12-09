@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import type { DragData } from './App';
 import { newEntry, uid, type Mutator } from './store';
+import { ask } from './dialog';
 import { FIELD_LABELS, KIND_LABELS, activeJob, type Entry, type ResumeDoc, type Section, type SectionKind, type Variant } from './types';
 
 interface Props {
@@ -174,8 +175,8 @@ function LibrarySection(props: {
         </button>
         <button
           className="danger"
-          onClick={() => {
-            if (!confirm(`Delete "${section.title}" and its ${entries.length} entries?`)) return;
+          onClick={async () => {
+            if (!(await ask(`Delete "${section.title}" and its ${entries.length} entries?`))) return;
             update((d) => {
               d.sections = d.sections.filter((s) => s.id !== section.id);
               d.entries = d.entries.filter((x) => x.sectionId !== section.id);

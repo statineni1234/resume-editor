@@ -91,16 +91,30 @@ export function newEntry(section: Section): Entry {
 }
 
 export function exportJson(doc: ResumeDoc) {
-  download(`${slug(doc.header.name)}.json`, JSON.stringify(doc, null, 2), 'application/json');
+  void download(`${slug(doc.header.name)}.json`, JSON.stringify(doc, null, 2), 'application/json');
 }
 
 export async function importJson(file: File): Promise<ResumeDoc> {
   return migrate(JSON.parse(await file.text()));
 }
 
-export function download(name: string, data: BlobPart, type: string) {
+/**
+ * Save a file. Inside a Claude artifact, downloads go through the host's `downloads` capability
+ * (the sandbox blocks ordinary ones); everywhere else, an ordinary download link.
+ */
+export async function download(name: string, data: Blob | string, type: string): Promise<void> {
+  const host = (window as unknown as { claude?: { use: (n: string) => Promise<unknown> } }).claude;
+  if (host?.use) {
+    const d = (await host.use('downloads').catch(() => null)) as {
+      save: (r: { filename: string; data: Blob | string }) => Promise<unknown>;
+    } | null;
+    if (d) {
+      await d.save({ filename: name, data }).catch(() => {});
+      return;
+    }
+  }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([data], { type }));
+  a.href = URL.createObjectURL(typeof data === 'string' ? new Blob([data], { type }) : data);
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);

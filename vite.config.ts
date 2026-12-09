@@ -13,6 +13,15 @@ export default defineConfig({
   },
   optimizeDeps: { exclude: ['@siglum/engine'] },
   worker: { format: 'es' },
+  build: {
+    rollupOptions: {
+      output: {
+        // Emit .mjs assets (the pdf.js worker) as .js: some static hosts don't serve .mjs as JavaScript.
+        assetFileNames: (info) =>
+          (info.names?.[0] ?? '').endsWith('.mjs') ? 'assets/[name]-[hash].js' : 'assets/[name]-[hash][extname]',
+      },
+    },
+  },
   server: {
     host: true,
     port: 5173,

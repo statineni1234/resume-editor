@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { fontFor, useBrowserEngineState, useLatexCompile } from './compile';
 import type { FontFlavor } from './latex';
 import { download } from './store';
@@ -20,6 +20,11 @@ interface Props {
 /** Right-hand pane: instant HTML preview (editable) or the real LaTeX PDF, compiled in the background. */
 export function Output({ engine, serverUrl, makeTex, fileBase, view, onView, previewLabel, preview }: Props) {
   const tex = useMemo(() => (engine ? makeTex(fontFor(engine)) : null), [engine, makeTex]);
+  // What to hand to other LaTeX installs: the classic Charter metrics ship with every TeX Live.
+  const copyTex = useMemo(() => tex ?? makeTex('charter'), [tex, makeTex]);
+  const [copied, setCopied] = useState(false);
+  // Inside a Claude artifact, a .tex file can't be saved (only common types), so offer Copy instead.
+  const embedded = !!(window as unknown as { claude?: unknown }).claude;
   // The in-browser engine is heavier: while the PDF isn't on screen, wait for a longer pause in typing.
   const st = useLatexCompile(engine, serverUrl, tex, engine === 'browser' && view !== 'pdf' ? 1500 : 400);
   const browserState = useBrowserEngineState();
@@ -30,7 +35,8 @@ export function Output({ engine, serverUrl, makeTex, fileBase, view, onView, pre
   else if (st.state === 'compiling')
     status =
       engine === 'browser' && browserState === 'loading' ? 'Loading the in-browser LaTeX engine (first time only)…' : 'Compiling LaTeX…';
-  else if (st.state === 'error') status = <span className="status-err">LaTeX error — see below</span>;
+  else if (st.state === 'error')
+    status = <span className="status-err">{st.log ? 'LaTeX error — see below' : st.message}</span>;
   else if (st.state === 'done')
     status = (
       <>
@@ -62,12 +68,30 @@ export function Output({ engine, serverUrl, makeTex, fileBase, view, onView, pre
           {status}
         </span>
         <div className="toolbar-group right">
-          <button className="primary" disabled={!result} onClick={() => result && download(`${fileBase}.pdf`, result.pdf, 'application/pdf')}>
+          <button className="primary" disabled={!result} onClick={() => result && void download(`${fileBase}.pdf`, result.pdf, 'application/pdf')}>
             Download PDF
           </button>
-          <button disabled={!tex} onClick={() => tex && download(`${fileBase}.tex`, tex, 'application/x-tex')}>
-            .tex
+          <button
+            disabled={!copyTex}
+            title="Copy the LaTeX source, to paste into any LaTeX editor"
+            onClick={async () => {
+              if (!copyTex) return;
+              try {
+                await navigator.clipboard.writeText(copyTex);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1500);
+              } catch {
+                /* clipboard refused */
+              }
+            }}
+          >
+            {copied ? 'Copied' : 'Copy LaTeX'}
           </button>
+          {!embedded && (
+            <button disabled={!copyTex} onClick={() => copyTex && void download(`${fileBase}.tex`, copyTex, 'application/x-tex')}>
+              .tex
+            </button>
+          )}
         </div>
       </div>
 
