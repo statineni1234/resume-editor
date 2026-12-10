@@ -24,6 +24,8 @@ import { loadSettings, saveSettings, useResolvedEngine, warmBrowserEngine, type 
 import { extractKeywords, scoreEntry } from './keywords';
 import { letterTex, resumeTex, type FontFlavor } from './latex';
 import { DialogHost, ask, notify } from './dialog';
+import { useDiskSync } from './persist';
+import { DiskButton } from './DiskButton';
 import { exportJson, importJson, slug, uid, useResumeDoc } from './store';
 import { defaultLetter, sampleDoc } from './sample';
 import { BASE_JOB_ID, activeJob, jobLabel, type FitMode, type Job, type ResumeDoc, type Variant } from './types';
@@ -80,8 +82,27 @@ const collision: CollisionDetection = (args) => {
 };
 
 export default function App() {
-  const { doc, setDoc, update } = useResumeDoc();
+  const { doc, savedAt, setDoc, update, adopt, undo, redo, canUndo, canRedo } = useResumeDoc();
   const job = activeJob(doc);
+  const sync = useDiskSync({ doc, savedAt }, adopt);
+
+  // Ctrl/Cmd+Z undoes the last change (typing bursts count as one), Ctrl/Cmd+Shift+Z or Ctrl+Y redoes.
+  // Inside the Save-to-apply editors the browser's own text undo is used instead, since those edits aren't applied yet.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      const isUndo = k === 'z' && !e.shiftKey;
+      const isRedo = (k === 'z' && e.shiftKey) || (k === 'y' && !e.shiftKey);
+      if (!isUndo && !isRedo) return;
+      if ((e.target as HTMLElement | null)?.closest?.('[data-native-undo]')) return;
+      e.preventDefault();
+      if (isUndo) undo();
+      else redo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo, redo]);
   const [tab, setTab] = useState<Tab>(() => (location.hash === '#cover-letter' ? 'letter' : 'resume'));
   const [view, setView] = useState<View>('preview');
   const [active, setActive] = useState<DragData | null>(null);
@@ -258,8 +279,8 @@ export default function App() {
                   Size
                   <input
                     type="range"
-                    min={0.7}
-                    max={1.2}
+                    min={0.5}
+                    max={2}
                     step={0.01}
                     value={job.density}
                     onChange={(ev) => update((d) => void (activeJob(d).density = Number(ev.target.value)))}
@@ -269,7 +290,16 @@ export default function App() {
               )}
             </div>
           )}
+          <div className="toolbar-group">
+            <button onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo">
+              ↶
+            </button>
+            <button onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+              ↷
+            </button>
+          </div>
           <div className="toolbar-group right">
+            <DiskButton sync={sync} />
             <CompilerSettingsButton settings={settings} onChange={setSettings} engine={engine} serverVersion={serverVersion} />
             <button onClick={() => exportJson(doc)} title="Save everything (all jobs) to a JSON file">
               Export

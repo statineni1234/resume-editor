@@ -11,7 +11,7 @@ import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, stat, rename, readdir, unlink, copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { extname, join, normalize, resolve } from 'node:path';
 
@@ -147,6 +147,47 @@ function extractErrors(log) {
   return out.join('\n').slice(0, 4000) || log.slice(-2000);
 }
 
+
+// ---- Saved work (the app's library, jobs and letters) on this machine's disk ----
+// Only the app's own page may read or write it: no CORS headers (other sites can't read the reply),
+// a custom header on writes (other sites can't send one without a preflight we never approve),
+// and the Host must be an address, not a domain name (blocks DNS-rebinding tricks).
+const BACKUPS_KEPT = 30;
+
+function sameMachineHost(req) {
+  const host = (req.headers.host ?? '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  const allowed = (process.env.RESUME_ALLOWED_HOSTS ?? '').split(',').map((h) => h.trim()).filter(Boolean);
+  return host === 'localhost' || /^[\d.]+$/.test(host) || host.includes(':') || allowed.includes(host);
+}
+
+export function createStore(dataDir) {
+  const file = join(dataDir, 'resume.json');
+  const backups = join(dataDir, 'backups');
+  let chain = Promise.resolve();
+  return {
+    dir: dataDir,
+    async read() {
+      const raw = await readFile(file, 'utf8').catch((e) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
+      return raw ? JSON.parse(raw) : null;
+    },
+    write(body) {
+      // Writes run one at a time; each goes to a temp file first, so a crash never leaves half a file.
+      chain = chain.then(async () => {
+        await mkdir(backups, { recursive: true });
+        const tmp = `${file}.tmp`;
+        await writeFile(tmp, JSON.stringify(body, null, 2));
+        await rename(tmp, file);
+        // One backup per day, the last BACKUPS_KEPT days.
+        const today = join(backups, `resume-${new Date().toISOString().slice(0, 10)}.json`);
+        await copyFile(file, today);
+        const old = (await readdir(backups)).filter((f) => /^resume-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().slice(0, -BACKUPS_KEPT);
+        await Promise.all(old.map((f) => unlink(join(backups, f))));
+      });
+      return chain;
+    },
+  };
+}
+
 function cors(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -167,12 +208,30 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-export function startServer({ port = 8080, host = '0.0.0.0', staticDir, compiler = createCompiler() } = {}) {
+export function startServer({ port = 8080, host = '0.0.0.0', staticDir, compiler = createCompiler(), store = null } = {}) {
   const root = staticDir ? resolve(staticDir) : null;
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
     try {
+      if (url.pathname === '/api/doc') {
+        res.setHeader('Cache-Control', 'no-store');
+        if (!store || !sameMachineHost(req)) return res.writeHead(404).end();
+        if (req.method === 'GET') {
+          const saved = await store.read();
+          if (!saved) return res.writeHead(404).end();
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          return res.end(JSON.stringify(saved));
+        }
+        if (req.method === 'PUT' && req.headers['x-resume-editor'] === '1') {
+          const body = JSON.parse(await readBody(req));
+          if (typeof body?.savedAt !== 'number' || !body.doc || typeof body.doc !== 'object') throw new Error('Bad document');
+          await store.write(body);
+          return res.writeHead(204).end();
+        }
+        return res.writeHead(405).end();
+      }
+
       if (url.pathname.startsWith('/api/')) {
         cors(req, res);
         if (req.method === 'OPTIONS') return res.writeHead(204).end();
@@ -180,7 +239,7 @@ export function startServer({ port = 8080, host = '0.0.0.0', staticDir, compiler
         if (url.pathname === '/api/health') {
           const v = await compiler.isAvailable();
           res.writeHead(200, { 'Content-Type': 'application/json' });
-          return res.end(JSON.stringify({ ok: !!v, engine: v || null }));
+          return res.end(JSON.stringify({ ok: !!v, engine: v || null, storage: !!store }));
         }
 
         if (url.pathname === '/api/compile' && req.method === 'POST') {

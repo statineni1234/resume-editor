@@ -5,8 +5,11 @@
   --muted: #6b7385;
   --line: #dde1e8;
   --accent: #2f5bd3;
-  --short: #0f8a6a;
-  --long: #7a4fd6;
+  /* short = orange, long = violet: far apart in hue and lightness, and still distinct with red-green colour blindness */
+  --short: #c4520a;
+  --short-bg: #fff1e6;
+  --long: #5b2bc4;
+  --long-bg: #efe9ff;
   --danger: #c23b3b;
   font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color: var(--ink);
@@ -99,8 +102,8 @@ textarea { resize: vertical; line-height: 1.4; }
   display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
   border: 1px solid currentColor; background: #fff; text-transform: lowercase; line-height: 1.4;
 }
-.chip-short { color: var(--short); }
-.chip-long { color: var(--long); }
+.chip-short { color: var(--short); background: var(--short-bg); }
+.chip-long { color: var(--long); background: var(--long-bg); }
 .chip-drag { cursor: grab; touch-action: none; user-select: none; }
 .chip-drag:hover { background: currentColor; }
 .chip-drag:hover { color: #fff; }
@@ -204,13 +207,18 @@ textarea { resize: vertical; line-height: 1.4; }
 
 /* match meter: a tiny bar showing relevance to the job */
 .match { width: 26px; height: 6px; border-radius: 3px; background: #e6e9f0; flex: none; overflow: hidden; }
-.match > span { display: block; height: 100%; width: calc(var(--m) * 100%); background: #e0a030; }
+.match > span { display: block; height: 100%; width: calc(var(--m) * 100%); background: #2f9e6e; }
 
 /* ---------- tabs, job picker, output bar ---------- */
 .tabs { display: flex; gap: 2px; background: #eef0f4; padding: 3px; border-radius: 8px; }
 .tab { border: none; background: transparent; padding: 5px 14px; font-weight: 600; color: var(--muted); }
 .tab-on { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
-.job-picker select { width: auto; max-width: 260px; }
+.job-picker select { width: auto; max-width: 210px; }
+/* keep the toolbar on one row on laptop screens */
+@media (max-width: 1700px) {
+  .toolbar-label { display: none; }
+  .toolbar-group { gap: 4px; }
+}
 .out-bar {
   position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
   padding: 8px 16px; background: rgba(238, 240, 243, 0.92); backdrop-filter: blur(6px); border-bottom: 1px solid var(--line);
@@ -225,7 +233,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 .pdf-wrap { flex: 1; display: flex; flex-direction: column; padding: 16px; gap: 12px; min-height: 0; }
-.pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 100%; max-width: 880px; margin: 0 auto; }
+.pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 16px; width: max-content; min-width: 100%; margin: 0 auto; }
 .pdf-page { display: block; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), 0 8px 30px rgba(20, 30, 60, 0.08); }
 .tex-error { background: #fff4f4; border: 1px solid #f0c4c4; border-radius: 8px; padding: 10px 12px; color: var(--danger); font-size: 13px; }
 .tex-error pre { color: #5a2a2a; white-space: pre-wrap; max-height: 200px; overflow: auto; margin: 8px 0 0; }
@@ -273,3 +281,27 @@ button:disabled { opacity: 0.45; cursor: default; }
 .modal { background: #fff; border-radius: 12px; padding: 18px 20px; width: min(420px, 100%); box-shadow: 0 20px 50px rgba(20, 30, 60, 0.3); }
 .modal p { margin: 0 0 14px; font-size: 14px; line-height: 1.5; }
 .modal-actions { justify-content: flex-end; }
+
+/* view zoom */
+.zoom { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+.zoom button { border: 0; border-radius: 0; padding: 3px 9px; background: transparent; }
+.zoom button:hover:not(:disabled) { background: var(--bg); }
+.zoom .zoom-level { min-width: 52px; font-variant-numeric: tabular-nums; border-inline: 1px solid var(--line); }
+.zoom-box { width: max-content; min-width: 100%; }
+
+/* drafts: edits that only reach the resume on Save */
+.unsaved { margin-left: 6px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #9a5b00; background: #fff4d6; border: 1px solid #f0d58a; border-radius: 999px; padding: 0 6px; vertical-align: middle; }
+.save-bar { display: flex; align-items: center; gap: 6px; justify-content: flex-end; margin: 6px 0 8px; padding: 6px 8px; border-radius: 8px; background: var(--bg); }
+.save-bar .hint { margin: 0 auto 0 0; }
+.save-bar-dirty { background: #fff4d6; outline: 1px solid #f0d58a; }
+.save-bar-dirty .hint { color: #9a5b00; font-weight: 600; }
+
+/* where work is saved */
+.disk { display: inline-flex; align-items: center; gap: 4px; }
+.dot-saved { background: #18a36a; }
+.dot-saving { background: #e0a030; }
+.dot-error { background: var(--danger); }
+.dot-warn { background: #e0a030; }
+.dot-local { background: #bbb; }
+.disk-warn { border-color: #f0d58a; background: #fff4d6; color: #7a4a00; }
+.popover p { font-size: 13px; line-height: 1.45; margin: 6px 0; }

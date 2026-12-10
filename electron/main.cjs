@@ -6,12 +6,14 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 async function createWindow() {
-  const { startServer } = await import(pathToFileURL(path.join(__dirname, '..', 'server', 'server.mjs')).href);
+  const { startServer, createStore } = await import(pathToFileURL(path.join(__dirname, '..', 'server', 'server.mjs')).href);
   // Saved work lives in the page's localStorage, which is tied to the address (including the port),
   // so use the same port every launch. Fall back to any free port only if it is taken.
   const staticDir = path.join(__dirname, '..', 'dist');
-  const server = await startServer({ port: 47615, host: '127.0.0.1', staticDir })
-    .catch(() => startServer({ port: 0, host: '127.0.0.1', staticDir }));
+  // Saved work goes to the app's own folder (e.g. ~/Library/Application Support/<app>/data on a Mac).
+  const store = createStore(path.join(app.getPath('userData'), 'data'));
+  const server = await startServer({ port: 47615, host: '127.0.0.1', staticDir, store })
+    .catch(() => startServer({ port: 0, host: '127.0.0.1', staticDir, store }));
   const { port } = server.address();
 
   const win = new BrowserWindow({
