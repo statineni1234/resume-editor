@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -114,6 +114,8 @@ export default function App() {
   useEffect(() => {
     if (selectedEntryId) setLibHidden(false);
   }, [selectedEntryId]);
+  const [libWidth, setLibWidth] = useLibWidth();
+  const [resizing, setResizing] = useState(false);
   // Clicking anywhere outside the open entry editor closes it (unsaved edits stay, marked "unsaved").
   useEffect(() => {
     if (!selectedEntryId) return;
@@ -250,7 +252,7 @@ export default function App() {
         setOverId(null);
       }}
     >
-      <div className={`app ${libHidden ? 'lib-hidden' : ''}`}>
+      <div className={`app ${libHidden ? 'lib-hidden' : ''} ${resizing ? 'resizing' : ''}`} style={{ '--lib-w': `${libWidth}px` } as CSSProperties}>
         <header className="toolbar no-print">
           <button
             className="panel-toggle"
@@ -350,6 +352,33 @@ export default function App() {
             />
           </div>
         </header>
+
+        <div
+          className={`splitter no-print ${resizing ? 'splitter-active' : ''}`}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize the left panel"
+          aria-valuenow={libWidth}
+          aria-valuemin={LIB_MIN}
+          aria-valuemax={libMax()}
+          tabIndex={0}
+          title="Drag to resize · double-click to reset"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            setResizing(true);
+          }}
+          onPointerMove={(e) => {
+            if (resizing) setLibWidth(e.clientX);
+          }}
+          onPointerUp={() => setResizing(false)}
+          onPointerCancel={() => setResizing(false)}
+          onDoubleClick={() => setLibWidth(LIB_DEFAULT)}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft') setLibWidth(libWidth - 20);
+            if (e.key === 'ArrowRight') setLibWidth(libWidth + 20);
+          }}
+        />
 
         {tab === 'resume' ? (
           <>
@@ -464,4 +493,24 @@ function placeSection(job: Job, sectionId: string, over: DragData) {
     if (at < 0) at = job.page.length;
   }
   job.page.splice(at, 0, ps);
+}
+
+const LIB_DEFAULT = 400;
+const LIB_MIN = 260;
+const libMax = () => Math.max(LIB_MIN, Math.round(window.innerWidth * 0.7));
+
+/** Width of the left panel, kept within bounds and remembered in this browser. */
+function useLibWidth() {
+  const KEY = 'resume-editor:libWidth';
+  const clamp = (w: number) => Math.round(Math.min(libMax(), Math.max(LIB_MIN, w)));
+  const [w, setW] = useState(() => clamp(Number(localStorage.getItem(KEY)) || LIB_DEFAULT));
+  useEffect(() => localStorage.setItem(KEY, String(w)), [w]);
+  // Stay within bounds when the window gets smaller.
+  useEffect(() => {
+    const onResize = () => setW((x) => clamp(x));
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return [w, (x: number) => setW(clamp(x))] as const;
 }
