@@ -228,5 +228,8 @@ export function startServer({ port = 8080, host = '0.0.0.0', staticDir, compiler
     }
   });
 
-  return new Promise((res) => server.listen(port, host, () => res(server)));
+  return new Promise((res, rej) => {
+    server.once('error', rej);
+    server.listen(port, host, () => { server.off('error', rej); res(server); });
+  });
 }

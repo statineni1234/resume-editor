@@ -57,7 +57,7 @@ about 2–3 s after a first load of about 12 s (engine and fonts download once, 
 | Fit to 1 or 2 pages | **Fit to: 1 page / 2 pages**; **Manual** gives a size slider |
 | Write the cover letter | **Cover letter** tab. `{{company}}`, `{{role}}`, `{{name}}` fill in; **+ Add** inserts your best-matching bullets |
 | Get files | **PDF** view → **Download PDF**, or **.tex** for the LaTeX source |
-| Back up | **Export** / **Import** a JSON file of everything (all jobs). Work also autosaves in the browser |
+| Back up | Work autosaves on every change, separately for each browser and address (the GitHub page, `localhost` and the desktop app each keep their own copy). Use **Export** / **Import** to back up or move everything (all jobs) as a JSON file |
 
 ## Turning on GitHub Pages
 
