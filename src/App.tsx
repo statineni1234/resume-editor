@@ -108,6 +108,23 @@ export default function App() {
   const [active, setActive] = useState<DragData | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
+  // The left panel can be hidden to give the page more room; it comes back when an entry is opened.
+  const [libHidden, setLibHidden] = useState(() => localStorage.getItem('resume-editor:libHidden') === '1');
+  useEffect(() => localStorage.setItem('resume-editor:libHidden', libHidden ? '1' : '0'), [libHidden]);
+  useEffect(() => {
+    if (selectedEntryId) setLibHidden(false);
+  }, [selectedEntryId]);
+  // Clicking anywhere outside the open entry editor closes it (unsaved edits stay, marked "unsaved").
+  useEffect(() => {
+    if (!selectedEntryId) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Element | null;
+      if (t?.closest?.('.entry-selected, .popover, .modal-back')) return;
+      setSelectedEntryId(null);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [selectedEntryId]);
   const [settings, setSettings] = useState<CompilerSettings>(loadSettings);
   const fileInput = useRef<HTMLInputElement>(null);
   const { engine, serverVersion } = useResolvedEngine(settings);
@@ -233,8 +250,17 @@ export default function App() {
         setOverId(null);
       }}
     >
-      <div className="app">
+      <div className={`app ${libHidden ? 'lib-hidden' : ''}`}>
         <header className="toolbar no-print">
+          <button
+            className="panel-toggle"
+            onClick={() => setLibHidden((h) => !h)}
+            aria-pressed={!libHidden}
+            title={libHidden ? 'Show the left panel' : 'Hide the left panel (more room for the page)'}
+            aria-label={libHidden ? 'Show the left panel' : 'Hide the left panel'}
+          >
+            {libHidden ? '»' : '«'}
+          </button>
           <div className="brand">Resume Playground</div>
           <nav className="tabs" role="tablist">
             <button role="tab" aria-selected={tab === 'resume'} className={`tab ${tab === 'resume' ? 'tab-on' : ''}`} onClick={() => setTab('resume')}>
