@@ -7,8 +7,11 @@ const { pathToFileURL } = require('node:url');
 
 async function createWindow() {
   const { startServer } = await import(pathToFileURL(path.join(__dirname, '..', 'server', 'server.mjs')).href);
-  // Port 0: let the OS pick a free port; bind to this machine only.
-  const server = await startServer({ port: 0, host: '127.0.0.1', staticDir: path.join(__dirname, '..', 'dist') });
+  // Saved work lives in the page's localStorage, which is tied to the address (including the port),
+  // so use the same port every launch. Fall back to any free port only if it is taken.
+  const staticDir = path.join(__dirname, '..', 'dist');
+  const server = await startServer({ port: 47615, host: '127.0.0.1', staticDir })
+    .catch(() => startServer({ port: 0, host: '127.0.0.1', staticDir }));
   const { port } = server.address();
 
   const win = new BrowserWindow({
