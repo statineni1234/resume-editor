@@ -26,6 +26,13 @@ const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringi
 
 export function Library({ doc, update, selectedEntryId, onSelectEntry, dragging, scores }: Props) {
   const [drafts, setDrafts] = useState<Record<string, EntryDraft>>({});
+  const [folded, setFolded] = useFolded();
+  const toggleFold = (id: string) =>
+    setFolded((f) => {
+      const next = new Set(f);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
   const setDraft = (id: string, d: EntryDraft | null) =>
     setDrafts((all) => {
       const next = { ...all };
@@ -53,6 +60,14 @@ export function Library({ doc, update, selectedEntryId, onSelectEntry, dragging,
         Drag a <b>section</b> or an entry's <span className="chip chip-short">short</span> /{' '}
         <span className="chip chip-long">long</span> version onto the page.
       </p>
+      <div className="fold-all">
+        <button className="link" onClick={() => setFolded(new Set(doc.sections.map((x) => x.id)))}>
+          Fold all
+        </button>
+        <button className="link" onClick={() => setFolded(new Set())}>
+          Expand all
+        </button>
+      </div>
 
       {doc.sections.map((s) => (
         <LibrarySection
@@ -64,6 +79,8 @@ export function Library({ doc, update, selectedEntryId, onSelectEntry, dragging,
           selectedEntryId={selectedEntryId}
           onSelectEntry={onSelectEntry}
           scores={scores}
+          folded={folded.has(s.id)}
+          onToggleFold={() => toggleFold(s.id)}
         />
       ))}
 
@@ -167,20 +184,33 @@ function LibrarySection(props: {
   selectedEntryId: string | null;
   onSelectEntry: (id: string | null) => void;
   scores: Map<string, number> | null;
+  folded: boolean;
+  onToggleFold: () => void;
 }) {
-  const { section, doc, update, placed, selectedEntryId, onSelectEntry, scores } = props;
+  const { section, doc, update, placed, selectedEntryId, onSelectEntry, scores, onToggleFold } = props;
   const maxScore = scores ? Math.max(0.0001, ...scores.values()) : 1;
   const entries = doc.entries.filter((e) => e.sectionId === section.id);
   const job = activeJob(doc);
   const onPage = job.page.some((p) => p.sectionId === section.id);
+  // A section opens by itself when one of its entries is being edited (e.g. clicked on the page).
+  const folded = props.folded && !entries.some((e) => e.id === selectedEntryId);
   const { setNodeRef, attributes, listeners, isDragging } = useDraggable({
     id: `libsec|${section.id}`,
     data: { type: 'lib-section', sectionId: section.id } satisfies DragData,
   });
 
   return (
-    <section className="card lib-section">
+    <section className={`card lib-section ${folded ? 'lib-section-folded' : ''}`}>
       <div className="lib-section-head">
+        <button
+          className="fold"
+          onClick={onToggleFold}
+          aria-expanded={!folded}
+          title={folded ? 'Expand section' : 'Fold section'}
+          aria-label={folded ? `Expand ${section.title}` : `Fold ${section.title}`}
+        >
+          {folded ? '▸' : '▾'}
+        </button>
         <div ref={setNodeRef} {...attributes} {...listeners} className={`section-handle ${isDragging ? 'dragging' : ''}`} title="Drag section onto the page">
           ⠿
         </div>
@@ -194,10 +224,12 @@ function LibrarySection(props: {
             })
           }
         />
-        <span className="kind">{KIND_LABELS[section.kind]}</span>
+        <span className="kind">{folded ? `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}` : KIND_LABELS[section.kind]}</span>
         {onPage && <span className="on-page-dot" title="On the page" />}
       </div>
 
+      {!folded && (
+      <>
       <ul className="entry-list">
         {entries.map((e) => (
           <LibraryEntry
@@ -257,6 +289,8 @@ function LibrarySection(props: {
           Delete
         </button>
       </div>
+      </>
+      )}
     </section>
   );
 }
@@ -441,4 +475,18 @@ function trimLines(lines: string[]): string[] {
 /** Keep blank lines while typing (so Enter works) but drop a trailing-only empty doc. */
 function splitLines(v: string): string[] {
   return v === '' ? [] : v.split('\n');
+}
+
+/** Which library sections are folded (a view setting, kept in this browser). */
+function useFolded() {
+  const KEY = 'resume-editor:folded';
+  const [folded, setFolded] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(KEY) ?? '[]') as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  useEffect(() => localStorage.setItem(KEY, JSON.stringify([...folded])), [folded]);
+  return [folded, setFolded] as const;
 }

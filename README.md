@@ -53,6 +53,7 @@ about 2–3 s after a first load of about 12 s (engine and fonts download once, 
 | Add a section or entry to the page | Drag the dark **⠿** handle (section) or the **short** / **long** chip (entry) onto the page |
 | Create entries or sections | **+ Experience / + Project / …** under a section; **New section** at the bottom of the library |
 | Edit an entry or your name & contact | Click it, edit, then **Save** (or Ctrl+S). Nothing changes on the resume until you save; **Cancel** throws the edits away. Unsaved edits are kept (marked *unsaved*) if you close the editor |
+| Tidy the left panel | **▾ / ▸** folds a section (or **Fold all / Expand all**); **«** hides the whole panel for more page room. Clicking outside an open editor closes it |
 | Undo / redo | **Ctrl+Z** / **Ctrl+Shift+Z** (Cmd on a Mac), or **↶ ↷** in the toolbar. A burst of typing undoes as one step |
 | Switch an entry's version | Hover it on the page and click its **short/long** chip |
 | Reorder or remove | Drag; drag back onto the library to remove, or click **×** |
