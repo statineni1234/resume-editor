@@ -52,12 +52,28 @@ about 2–3 s after a first load of about 12 s (engine and fonts download once, 
 | Let it pick for you | **Auto-tailor this resume**: keeps all jobs (long for relevant, short for the rest), picks the best projects |
 | Add a section or entry to the page | Drag the dark **⠿** handle (section) or the **short** / **long** chip (entry) onto the page |
 | Create entries or sections | **+ Experience / + Project / …** under a section; **New section** at the bottom of the library |
+| Edit an entry or your name & contact | Click it, edit, then **Save** (or Ctrl+S). Nothing changes on the resume until you save; **Cancel** throws the edits away. Unsaved edits are kept (marked *unsaved*) if you close the editor |
+| Undo / redo | **Ctrl+Z** / **Ctrl+Shift+Z** (Cmd on a Mac), or **↶ ↷** in the toolbar. A burst of typing undoes as one step |
 | Switch an entry's version | Hover it on the page and click its **short/long** chip |
 | Reorder or remove | Drag; drag back onto the library to remove, or click **×** |
-| Fit to 1 or 2 pages | **Fit to: 1 page / 2 pages**; **Manual** gives a size slider |
+| Fit to 1 or 2 pages | **Fit to: 1 page / 2 pages**; **Manual** gives a text-size slider (50–200%) |
+| Zoom the page | **− 100% +** above the page, or Ctrl + scroll over it (50–300%). Changes only the view, not the resume |
 | Write the cover letter | **Cover letter** tab. `{{company}}`, `{{role}}`, `{{name}}` fill in; **+ Add** inserts your best-matching bullets |
 | Get files | **PDF** view → **Download PDF**, or **.tex** for the LaTeX source |
-| Back up | Work autosaves on every change, separately for each browser and address (the GitHub page, `localhost` and the desktop app each keep their own copy). Use **Export** / **Import** to back up or move everything (all jobs) as a JSON file |
+| Keep your work | It saves on every change, no export needed. The toolbar shows where (see below) |
+
+## Where your work is saved
+
+| Running it as | Saved to | Notes |
+|---|---|---|
+| Docker | `resume.json` in the `resume-data` volume | Plus a backup per day for 30 days. Survives rebuilds; only `docker compose down -v` deletes it |
+| Desktop app | `resume.json` in the app's data folder | Plus daily backups |
+| `npm run server` | `./data/resume.json` (`--data` or `DATA_DIR` to change) | Plus daily backups |
+| GitHub page, Chrome or Edge | A save file you pick once (**Saved in browser only → Create save file…**) | Written on every change. When you come back, click **Reconnect** once (a browser rule). On another computer, **Open save file…** |
+| GitHub page, other browsers | This browser only | The app asks the browser not to evict it, but clearing browsing data erases it: use **Export** |
+
+The browser also keeps its own copy. When the app opens, whichever copy was changed last wins.
+**Export** / **Import** still work for moving everything elsewhere by hand.
 
 ## Turning on GitHub Pages
 

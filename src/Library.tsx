@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import type { DragData } from './App';
 import { newEntry, uid, type Mutator } from './store';
@@ -15,7 +15,24 @@ interface Props {
   scores: Map<string, number> | null;
 }
 
+type EntryDraft = Partial<Pick<Entry, 'title' | 'rightTop' | 'subtitle' | 'rightBottom' | 'shortBullets' | 'longBullets'>>;
+/** Unsaved edits per entry. They survive closing the editor, and only reach the resume on Save. */
+const Drafts = createContext<{
+  drafts: Record<string, EntryDraft>;
+  setDraft: (id: string, d: EntryDraft | null) => void;
+}>({ drafts: {}, setDraft: () => {} });
+
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
 export function Library({ doc, update, selectedEntryId, onSelectEntry, dragging, scores }: Props) {
+  const [drafts, setDrafts] = useState<Record<string, EntryDraft>>({});
+  const setDraft = (id: string, d: EntryDraft | null) =>
+    setDrafts((all) => {
+      const next = { ...all };
+      if (d && Object.keys(d).length) next[id] = d;
+      else delete next[id];
+      return next;
+    });
   const { setNodeRef, isOver } = useDroppable({ id: 'library', data: { type: 'library' } satisfies DragData });
   const removing = dragging?.type === 'page-item' || dragging?.type === 'page-section';
   const [newKind, setNewKind] = useState<SectionKind>('experience');
@@ -26,24 +43,11 @@ export function Library({ doc, update, selectedEntryId, onSelectEntry, dragging,
   for (const ps of job.page) for (const it of ps.items) placed.set(it.entryId, it.variant);
 
   return (
+    <Drafts.Provider value={{ drafts, setDraft }}>
     <div ref={setNodeRef} className={`library no-print ${removing ? 'library-remove' : ''} ${isOver ? 'library-over' : ''}`}>
       {removing && <div className="remove-hint">Drop here to remove from page</div>}
 
-      <details className="card header-editor">
-        <summary>Name &amp; contact</summary>
-        <label className="field">
-          <span>Name</span>
-          <input value={doc.header.name} onChange={(e) => update((d) => void (d.header.name = e.target.value))} />
-        </label>
-        <label className="field">
-          <span>Contact items (one per line)</span>
-          <textarea
-            rows={3}
-            value={doc.header.contacts.join('\n')}
-            onChange={(e) => update((d) => void (d.header.contacts = e.target.value.split('\n')))}
-          />
-        </label>
-      </details>
+      <HeaderEditor doc={doc} update={update} />
 
       <p className="hint">
         Drag a <b>section</b> or an entry's <span className="chip chip-short">short</span> /{' '}
@@ -85,6 +89,72 @@ export function Library({ doc, update, selectedEntryId, onSelectEntry, dragging,
           <button type="submit">Add</button>
         </div>
       </form>
+    </div>
+    </Drafts.Provider>
+  );
+}
+
+/** Name & contact: edits are a draft until Save. */
+function HeaderEditor({ doc, update }: { doc: ResumeDoc; update: (fn: Mutator) => void }) {
+  const [draft, setDraft] = useState<{ name: string; contacts: string } | null>(null);
+  const saved = { name: doc.header.name, contacts: doc.header.contacts.join('\n') };
+  const shown = draft ?? saved;
+  const dirty = !!draft && !sameValue(draft, saved);
+  const edit = (patch: Partial<typeof saved>) => setDraft({ ...shown, ...patch });
+  const save = () => {
+    if (!draft) return;
+    update((d) => {
+      d.header.name = draft.name;
+      d.header.contacts = draft.contacts.split('\n').filter((l) => l.trim());
+    });
+    setDraft(null);
+  };
+
+  return (
+    <details className="card header-editor">
+      <summary>
+        Name &amp; contact {dirty && <span className="unsaved">unsaved</span>}
+      </summary>
+      <form
+        data-native-undo
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+        onKeyDown={(e) => saveShortcut(e, save)}
+      >
+        <label className="field">
+          <span>Name</span>
+          <input value={shown.name} onChange={(e) => edit({ name: e.target.value })} />
+        </label>
+        <label className="field">
+          <span>Contact items (one per line)</span>
+          <textarea rows={3} value={shown.contacts} onChange={(e) => edit({ contacts: e.target.value })} />
+        </label>
+        <SaveBar dirty={dirty} onCancel={() => setDraft(null)} />
+      </form>
+    </details>
+  );
+}
+
+/** Ctrl/Cmd+S (or Ctrl/Cmd+Enter) saves the form being edited. */
+function saveShortcut(e: React.KeyboardEvent, save: () => void) {
+  if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'Enter')) {
+    e.preventDefault();
+    save();
+  }
+}
+
+function SaveBar({ dirty, onCancel }: { dirty: boolean; onCancel: () => void }) {
+  return (
+    <div className={`save-bar ${dirty ? 'save-bar-dirty' : ''}`}>
+      <span className="hint">{dirty ? 'Unsaved changes' : 'No changes'}</span>
+      <button type="button" onClick={onCancel} disabled={!dirty}>
+        Cancel
+      </button>
+      <button type="submit" className="primary" disabled={!dirty} title="Save (Ctrl+S)">
+        Save
+      </button>
     </div>
   );
 }
@@ -225,6 +295,7 @@ function LibraryEntry(props: {
     if (selected) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [selected]);
   const hasBullets = kind !== 'education' || entry.shortBullets.length + entry.longBullets.length > 0;
+  const hasDraft = !!useContext(Drafts).drafts[entry.id];
 
   return (
     <li ref={ref} className={`entry ${selected ? 'entry-selected' : ''}`}>
@@ -232,6 +303,7 @@ function LibraryEntry(props: {
         <button className="entry-name" onClick={onSelect} title="Edit">
           <span className="entry-title">{entry.title || 'Untitled'}</span>
           {entry.subtitle && <span className="entry-sub">{entry.subtitle}</span>}
+          {hasDraft && <span className="unsaved">unsaved</span>}
         </button>
         {match !== null && kind !== 'education' && (
           <span
@@ -261,12 +333,28 @@ function LibraryEntry(props: {
 
 function EntryEditor({ entry, kind, update }: { entry: Entry; kind: SectionKind; update: (fn: Mutator) => void }) {
   const labels = FIELD_LABELS[kind];
-  const set = (patch: Partial<Entry>) =>
+  const { drafts, setDraft } = useContext(Drafts);
+  const draft = drafts[entry.id] ?? {};
+  const shown: Entry = { ...entry, ...draft };
+  // Edits go to the draft; a field edited back to its saved value stops counting as a change.
+  const set = (patch: EntryDraft) => {
+    const next: EntryDraft = { ...draft, ...patch };
+    for (const k of Object.keys(next) as (keyof EntryDraft)[]) if (sameValue(next[k], entry[k])) delete next[k];
+    setDraft(entry.id, next);
+  };
+  const dirty = Object.keys(draft).length > 0;
+  const save = () => {
+    if (!dirty) return;
     update((d) => {
       const e = d.entries.find((x) => x.id === entry.id);
-      if (e) Object.assign(e, patch);
+      if (e) Object.assign(e, draft, {
+        shortBullets: trimLines(shown.shortBullets),
+        longBullets: trimLines(shown.longBullets),
+      });
     });
-  const fields: [keyof Entry, string][] = [
+    setDraft(entry.id, null);
+  };
+  const fields: [keyof EntryDraft, string][] = [
     ['title', labels[0]],
     ['rightTop', labels[1]],
     ['subtitle', labels[2]],
@@ -275,14 +363,22 @@ function EntryEditor({ entry, kind, update }: { entry: Entry; kind: SectionKind;
   const bulletLabel = kind === 'skills' ? 'Skills' : 'Bullets';
 
   return (
-    <div className="entry-editor">
+    <form
+      className="entry-editor"
+      data-native-undo
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+      onKeyDown={(e) => saveShortcut(e, save)}
+    >
       <div className="grid2">
         {fields
           .filter(([, label]) => label)
           .map(([key, label]) => (
             <label className="field" key={key}>
               <span>{label}</span>
-              <input value={entry[key] as string} onChange={(e) => set({ [key]: e.target.value })} />
+              <input value={shown[key] as string} onChange={(e) => set({ [key]: e.target.value })} />
             </label>
           ))}
       </div>
@@ -292,7 +388,7 @@ function EntryEditor({ entry, kind, update }: { entry: Entry; kind: SectionKind;
         </span>
         <textarea
           rows={3}
-          value={entry.shortBullets.join('\n')}
+          value={shown.shortBullets.join('\n')}
           onChange={(e) => set({ shortBullets: splitLines(e.target.value) })}
         />
       </label>
@@ -302,13 +398,15 @@ function EntryEditor({ entry, kind, update }: { entry: Entry; kind: SectionKind;
         </span>
         <textarea
           rows={5}
-          value={entry.longBullets.join('\n')}
+          value={shown.longBullets.join('\n')}
           onChange={(e) => set({ longBullets: splitLines(e.target.value) })}
         />
       </label>
+      <SaveBar dirty={dirty} onCancel={() => setDraft(entry.id, null)} />
       <div className="row">
-        <button onClick={() => set({ shortBullets: [...entry.longBullets] })}>Copy long → short</button>
+        <button type="button" onClick={() => set({ shortBullets: [...shown.longBullets] })}>Copy long → short</button>
         <button
+          type="button"
           onClick={() =>
             update((d) => {
               const copy = { ...structuredClone(entry), id: uid('e'), title: `${entry.title} (copy)` };
@@ -319,9 +417,11 @@ function EntryEditor({ entry, kind, update }: { entry: Entry; kind: SectionKind;
           Duplicate
         </button>
         <button
+          type="button"
           className="danger"
           onClick={() =>
             update((d) => {
+              setDraft(entry.id, null);
               d.entries = d.entries.filter((x) => x.id !== entry.id);
               for (const j of d.jobs) for (const ps of j.page) ps.items = ps.items.filter((i) => i.entryId !== entry.id);
             })
@@ -330,8 +430,12 @@ function EntryEditor({ entry, kind, update }: { entry: Entry; kind: SectionKind;
           Delete
         </button>
       </div>
-    </div>
+    </form>
   );
+}
+
+function trimLines(lines: string[]): string[] {
+  return lines.map((l) => l.trim()).filter(Boolean);
 }
 
 /** Keep blank lines while typing (so Enter works) but drop a trailing-only empty doc. */

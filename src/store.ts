@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { BASE_JOB_ID, type Entry, type FitMode, type PageSection, type ResumeDoc, type Section, type SectionKind } from './types';
 import { defaultLetter, sampleDoc } from './sample';
 
@@ -50,23 +50,103 @@ function load(): ResumeDoc {
 
 export type Mutator = (draft: ResumeDoc) => void;
 
+const SAVED_AT_KEY = 'resume-editor:savedAt';
+const HISTORY_MAX = 200;
+/** Changes closer together than this (e.g. typing in a field) undo as one step. */
+const COALESCE_MS = 1000;
+
 export function useResumeDoc() {
-  const [doc, setDoc] = useState<ResumeDoc>(load);
+  const [doc, setDocState] = useState<ResumeDoc>(load);
+  /** When this browser's copy last changed (0 = never edited here, e.g. the first-run sample). */
+  const [savedAt, setSavedAt] = useState(() => Number(localStorage.getItem(SAVED_AT_KEY)) || 0);
+  const docRef = useRef(doc);
+  docRef.current = doc;
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(doc));
+    const json = JSON.stringify(doc);
+    const stored = localStorage.getItem(STORAGE_KEY);
+    if (json === stored) return;
+    // The very first write (nothing stored yet) is the sample, not an edit: it must not beat a saved copy.
+    const t = stored === null ? 0 : Date.now();
+    try {
+      localStorage.setItem(STORAGE_KEY, json);
+      localStorage.setItem(SAVED_AT_KEY, String(t));
+    } catch {
+      /* storage full or blocked: the disk copy (if any) still gets it */
+    }
+    setSavedAt(t);
   }, [doc]);
 
-  /** Apply a mutation to a deep copy of the document. */
-  const update = useCallback((fn: Mutator) => {
-    setDoc((prev) => {
-      const next = structuredClone(prev);
-      fn(next);
-      return next;
-    });
+  // ---- Undo / redo ----
+  const past = useRef<ResumeDoc[]>([]);
+  const future = useRef<ResumeDoc[]>([]);
+  const lastChange = useRef(0);
+  const [, bump] = useState(0);
+
+  const commit = useCallback((next: ResumeDoc, coalesce: boolean) => {
+    const now = Date.now();
+    if (!(coalesce && now - lastChange.current < COALESCE_MS && past.current.length)) {
+      past.current.push(docRef.current);
+      if (past.current.length > HISTORY_MAX) past.current.shift();
+    }
+    lastChange.current = coalesce ? now : 0;
+    future.current = [];
+    docRef.current = next;
+    setDocState(next);
+    bump((n) => n + 1);
   }, []);
 
-  return { doc, setDoc, update };
+  /** Apply a mutation to a deep copy of the document (undoable; quick successive edits merge into one step). */
+  const update = useCallback(
+    (fn: Mutator) => {
+      const next = structuredClone(docRef.current);
+      fn(next);
+      commit(next, true);
+    },
+    [commit],
+  );
+
+  /** Replace the whole document (Import, Reset): one undo step of its own. */
+  const setDoc = useCallback((d: ResumeDoc) => commit(d, false), [commit]);
+
+  const step = useCallback((from: MutableRefObject<ResumeDoc[]>, to: MutableRefObject<ResumeDoc[]>) => {
+    const d = from.current.pop();
+    if (!d) return;
+    to.current.push(docRef.current);
+    lastChange.current = 0;
+    docRef.current = d;
+    setDocState(d);
+    bump((n) => n + 1);
+  }, []);
+  const undo = useCallback(() => step(past, future), [step]);
+  const redo = useCallback(() => step(future, past), [step]);
+
+  /** Take a newer copy from disk without counting it as an edit here. */
+  const adopt = useCallback((s: { doc: ResumeDoc; savedAt: number }) => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(s.doc));
+      localStorage.setItem(SAVED_AT_KEY, String(s.savedAt));
+    } catch {
+      /* ignore */
+    }
+    past.current = [];
+    future.current = [];
+    docRef.current = s.doc;
+    setSavedAt(s.savedAt);
+    setDocState(s.doc);
+  }, []);
+
+  return {
+    doc,
+    savedAt,
+    setDoc,
+    update,
+    adopt,
+    undo,
+    redo,
+    canUndo: past.current.length > 0,
+    canRedo: future.current.length > 0,
+  };
 }
 
 export function newEntry(section: Section): Entry {
@@ -95,7 +175,9 @@ export function exportJson(doc: ResumeDoc) {
 }
 
 export async function importJson(file: File): Promise<ResumeDoc> {
-  return migrate(JSON.parse(await file.text()));
+  const j = JSON.parse(await file.text());
+  // Accept an Export file or a save file ({ savedAt, doc }).
+  return migrate(j && typeof j === 'object' && 'doc' in j && 'savedAt' in j ? j.doc : j);
 }
 
 /**

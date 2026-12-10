@@ -17,7 +17,9 @@ RUN apt-get update \
 WORKDIR /app
 COPY server ./server
 COPY --from=build /app/dist ./dist
-ENV PORT=8080
+ENV PORT=8080 DATA_DIR=/data
+RUN mkdir -p /data && chown node:node /data
+VOLUME /data
 EXPOSE 8080
 USER node
 CMD ["node", "server/index.mjs"]

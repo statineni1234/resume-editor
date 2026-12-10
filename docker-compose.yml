@@ -3,4 +3,11 @@ services:
     build: .
     ports:
       - "8080:8080"
+    volumes:
+      # Your saved work (resume.json plus 30 days of daily backups). A named volume survives
+      # rebuilds and restarts; `docker compose down -v` is the only thing that deletes it.
+      - resume-data:/data
     restart: unless-stopped
+
+volumes:
+  resume-data:

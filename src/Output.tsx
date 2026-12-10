@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { fontFor, useBrowserEngineState, useLatexCompile } from './compile';
 import type { FontFlavor } from './latex';
 import { download } from './store';
@@ -23,6 +23,20 @@ export function Output({ engine, serverUrl, makeTex, fileBase, view, onView, pre
   // What to hand to other LaTeX installs: the classic Charter metrics ship with every TeX Live.
   const copyTex = useMemo(() => tex ?? makeTex('charter'), [tex, makeTex]);
   const [copied, setCopied] = useState(false);
+  const [zoom, setZoom] = useZoom();
+  const pane = useRef<HTMLElement>(null);
+  // Ctrl/Cmd + scroll wheel over the page zooms the page (not the whole app).
+  useEffect(() => {
+    const el = pane.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      setZoom((z) => stepZoom(z, e.deltaY < 0 ? 1 : -1));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [setZoom]);
   // Inside a Claude artifact, a .tex file can't be saved (only common types), so offer Copy instead.
   const embedded = !!(window as unknown as { claude?: unknown }).claude;
   // The in-browser engine is heavier: while the PDF isn't on screen, wait for a longer pause in typing.
@@ -50,7 +64,7 @@ export function Output({ engine, serverUrl, makeTex, fileBase, view, onView, pre
   else status = 'Waiting…';
 
   return (
-    <main className="canvas-wrap">
+    <main className="canvas-wrap" ref={pane}>
       <div className="out-bar no-print">
         <div className="toolbar-group" role="tablist">
           <button className={`seg ${view === 'preview' ? 'seg-on' : ''}`} onClick={() => onView('preview')}>
@@ -63,6 +77,17 @@ export function Output({ engine, serverUrl, makeTex, fileBase, view, onView, pre
         <span className={`engine-pill engine-${engine ?? 'none'}`} title={engine === 'server' ? 'Native pdflatex on the compile server' : 'TeX Live running in this browser (WebAssembly)'}>
           {engine === 'server' ? 'pdflatex · server' : engine === 'browser' ? 'pdflatex · in browser' : '…'}
         </span>
+        <div className="zoom" role="group" aria-label="Zoom">
+          <button onClick={() => setZoom((z) => stepZoom(z, -1))} disabled={zoom <= ZOOMS[0]} title="Zoom out (Ctrl + scroll)">
+            −
+          </button>
+          <button className="zoom-level" onClick={() => setZoom(1)} title="Reset zoom to 100%">
+            {Math.round(zoom * 100)}%
+          </button>
+          <button onClick={() => setZoom((z) => stepZoom(z, 1))} disabled={zoom >= ZOOMS[ZOOMS.length - 1]} title="Zoom in (Ctrl + scroll)">
+            +
+          </button>
+        </div>
         <span className="out-status">
           {st.state === 'compiling' && <span className="spinner" />}
           {status}
@@ -96,7 +121,9 @@ export function Output({ engine, serverUrl, makeTex, fileBase, view, onView, pre
       </div>
 
       {view === 'preview' ? (
-        preview
+        <div className="zoom-box" style={{ zoom }}>
+          {preview}
+        </div>
       ) : (
         <div className="pdf-wrap">
           {st.state === 'error' && (
@@ -106,7 +133,7 @@ export function Output({ engine, serverUrl, makeTex, fileBase, view, onView, pre
             </div>
           )}
           {result ? (
-            <PdfView data={result.pdf} />
+            <PdfView data={result.pdf} zoom={zoom} />
           ) : (
             st.state !== 'error' && <div className="empty">{status}</div>
           )}
@@ -114,4 +141,22 @@ export function Output({ engine, serverUrl, makeTex, fileBase, view, onView, pre
       )}
     </main>
   );
+}
+
+/** View zoom for the page (separate from the resume's text size). */
+const ZOOMS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+const ZOOM_KEY = 'resume-editor:zoom';
+
+function stepZoom(z: number, dir: 1 | -1): number {
+  if (dir > 0) return ZOOMS.find((v) => v > z + 0.001) ?? ZOOMS[ZOOMS.length - 1];
+  return [...ZOOMS].reverse().find((v) => v < z - 0.001) ?? ZOOMS[0];
+}
+
+function useZoom() {
+  const [zoom, setZoom] = useState(() => {
+    const z = Number(localStorage.getItem(ZOOM_KEY));
+    return z >= ZOOMS[0] && z <= ZOOMS[ZOOMS.length - 1] ? z : 1;
+  });
+  useEffect(() => localStorage.setItem(ZOOM_KEY, String(zoom)), [zoom]);
+  return [zoom, setZoom] as const;
 }

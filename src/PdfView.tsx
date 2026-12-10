@@ -16,7 +16,7 @@ function loadPdfJs(): Promise<PdfJs> {
  * Draws every page of a PDF onto canvases. Used instead of an <iframe> so the PDF shows the same
  * way in every browser, including ones (and sandboxes) without a built-in PDF viewer.
  */
-export function PdfView({ data }: { data: Blob }) {
+export function PdfView({ data, zoom = 1 }: { data: Blob; zoom?: number }) {
   const host = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -24,8 +24,10 @@ export function PdfView({ data }: { data: Blob }) {
   useEffect(() => {
     const el = host.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setWidth(Math.min(el.clientWidth, 880)));
-    ro.observe(el);
+    // Fit width comes from the pane (the parent), so zooming in doesn't feed back into it.
+    const pane = el.parentElement ?? el;
+    const ro = new ResizeObserver(() => setWidth(Math.min(pane.clientWidth - 32, 880)));
+    ro.observe(pane);
     return () => ro.disconnect();
   }, []);
 
@@ -42,7 +44,7 @@ export function PdfView({ data }: { data: Blob }) {
         for (let n = 1; n <= doc.numPages; n++) {
           const page = await doc.getPage(n);
           const base = page.getViewport({ scale: 1 });
-          const cssScale = width / base.width;
+          const cssScale = (width * zoom) / base.width;
           const dpr = window.devicePixelRatio || 1;
           const vp = page.getViewport({ scale: cssScale * dpr });
           const c = document.createElement('canvas');
@@ -65,7 +67,7 @@ export function PdfView({ data }: { data: Blob }) {
     return () => {
       cancelled = true;
     };
-  }, [data, width]);
+  }, [data, width, zoom]);
 
   return (
     <>

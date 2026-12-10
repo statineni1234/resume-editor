@@ -4,3 +4,4 @@ release
 *.log
 *.tsbuildinfo
 dist-artifact
+data/
