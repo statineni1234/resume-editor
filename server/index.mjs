@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Usage: node server/index.mjs [--port 8080] [--static dist] [--data ./data]
+// Usage: node server/index.mjs [--port 8080] [--static dist] [--data ./data]   (HOST env: listen address, default 127.0.0.1)
 // Your work is saved to <data>/resume.json (DATA_DIR env var or --data; default ./data), with daily backups.
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -16,7 +16,8 @@ const staticDir = opt('static', join(here, '..', 'dist'));
 const compiler = createCompiler({ engine: process.env.LATEX_ENGINE ?? 'pdflatex' });
 
 const dataDir = opt('data', process.env.DATA_DIR ?? join(process.cwd(), 'data'));
-const server = await startServer({ port, staticDir, compiler, store: createStore(dataDir) });
+// HOST=0.0.0.0 makes it reachable from other devices (the Docker image sets it inside the container).
+const server = await startServer({ port, host: process.env.HOST ?? '127.0.0.1', staticDir, compiler, store: createStore(dataDir) });
 const engine = await compiler.isAvailable();
 console.log(`Resume Playground on http://localhost:${server.address().port}`);
 console.log(`Saving your work to ${join(dataDir, 'resume.json')}`);

@@ -121,6 +121,20 @@ Restart the Node server when upgrading. Saves require the revision from the late
 
 Run `npm test` for server storage checks and `npm run build` for the production app. With Python Playwright, Chromium, native pdfLaTeX and Poppler’s `pdftotext` installed, run `python3 tests/editor.py -v`. The suite starts a temporary server and uses isolated data for each test. The Editor checks workflow runs these checks on pull requests.
 
+## Compile server security
+
+The compile server treats every document as untrusted, because LaTeX can read files.
+
+| Protection | Setting |
+|---|---|
+| TeX can't read or write outside its work folder, or run programs | `openin_any=p`, `openout_any=p`, `shell_escape=f` on every run |
+| Other websites can't use the server or read its results | Only the GitHub Pages site and the mobile apps get CORS access. Add more with `RESUME_ALLOWED_ORIGINS=https://a.example,https://b.example` |
+| Other devices on your network can't reach it | Listens on `127.0.0.1` (`HOST` changes it). Docker publishes on `127.0.0.1:8080` only |
+| Saved work answers to this computer only | `/api/doc` accepts only `localhost`, `127.x.x.x` and `::1` (add names with `RESUME_ALLOWED_HOSTS`) |
+
+To use it from another device on purpose, run with `HOST=0.0.0.0` and add that device's page origin to
+`RESUME_ALLOWED_ORIGINS`. Anyone on that network can then compile documents on your machine.
+
 ## Turning on GitHub Pages
 
 1. Merge this branch into `main`.
