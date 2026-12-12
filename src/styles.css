@@ -20,6 +20,9 @@
 }
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; }
+/* Phones enlarge text they think is too small to read (iOS "text autosizing"), which wrecks the page
+   preview when it's zoomed out to fit the screen: sizes come from the app, never the browser. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { background: var(--bg); }
 button, input, select, textarea { font: inherit; color: inherit; }
 .lucide { width: 16px; height: 16px; stroke-width: 1.8; flex: none; vertical-align: middle; }
