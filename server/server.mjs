@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile, stat, rename, readdir, unlink, copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { isIP } from 'node:net';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 
 const STATIC_MARKER = '% ==== END STATIC PREAMBLE ====';
@@ -235,9 +236,18 @@ function cors(req, res) {
   if (req.headers['access-control-request-private-network']) res.setHeader('Access-Control-Allow-Private-Network', 'true');
 }
 
+// DNS rebinding: a page on evil.example can point that name at 127.0.0.1 and so look same-origin
+// with this server. Rebinding needs a domain name, so the API answers only to loopback names, IP
+// addresses (a phone reaching RESUME_HOST=0.0.0.0 by IP) and RESUME_ALLOWED_HOSTS.
+function trustedHost(req) {
+  const host = (req.headers.host ?? '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  return sameMachineHost(req) || isIP(host) !== 0;
+}
+
 function sameOrigin(req) {
   try {
-    return new URL(req.headers.origin).host === req.headers.host;
+    const o = new URL(req.headers.origin);
+    return o.protocol === 'http:' && o.host === req.headers.host && trustedHost(req);
   } catch {
     return false;
   }
@@ -281,6 +291,7 @@ export function startServer({ port = 8080, host = '127.0.0.1', staticDir, compil
       }
 
       if (url.pathname.startsWith('/api/')) {
+        if (!trustedHost(req)) return res.writeHead(421).end();
         cors(req, res);
         if (req.method === 'OPTIONS') return res.writeHead(204).end();
 

@@ -18,7 +18,7 @@ WORKDIR /app
 COPY server ./server
 COPY --from=build /app/dist ./dist
 # Inside the container the server must listen on all interfaces; docker-compose publishes it on 127.0.0.1 only.
-ENV PORT=8080 HOST=0.0.0.0 DATA_DIR=/data
+ENV PORT=8080 RESUME_HOST=0.0.0.0 DATA_DIR=/data
 RUN mkdir -p /data && chown node:node /data
 VOLUME /data
 EXPOSE 8080

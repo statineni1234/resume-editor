@@ -128,12 +128,13 @@ The compile server treats every document as untrusted, because LaTeX can read fi
 | Protection | Setting |
 |---|---|
 | TeX can't read or write outside its work folder, or run programs | `openin_any=p`, `openout_any=p`, `shell_escape=f` on every run |
-| Other websites can't use the server or read its results | Only the GitHub Pages site and the mobile apps get CORS access. Add more with `RESUME_ALLOWED_ORIGINS=https://a.example,https://b.example` |
-| Other devices on your network can't reach it | Listens on `127.0.0.1` (`HOST` changes it). Docker publishes on `127.0.0.1:8080` only |
+| Other websites can't use the server or read its results | Only the GitHub Pages site and the mobile apps get CORS access (add more with `RESUME_ALLOWED_ORIGINS=https://a.example,https://b.example`). The API answers only to `localhost` and IP addresses, which stops DNS-rebinding sites from posing as the server |
+| Other devices on your network can't reach it | Listens on `127.0.0.1` (`RESUME_HOST` changes it). Docker publishes on `127.0.0.1:8080` only |
 | Saved work answers to this computer only | `/api/doc` accepts only `localhost`, `127.x.x.x` and `::1` (add names with `RESUME_ALLOWED_HOSTS`) |
 
-To use it from another device on purpose, run with `HOST=0.0.0.0` and add that device's page origin to
-`RESUME_ALLOWED_ORIGINS`. Anyone on that network can then compile documents on your machine.
+To use it from another device on purpose, run with `RESUME_HOST=0.0.0.0` and add that device's page origin to
+`RESUME_ALLOWED_ORIGINS`. Anyone on that network can then compile documents on your machine and read or replace
+your saved resume, so only do this on a network you trust.
 
 ## Turning on GitHub Pages
 
