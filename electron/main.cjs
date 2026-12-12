@@ -22,6 +22,15 @@ async function createWindow() {
     title: 'Resume Playground',
     webPreferences: { contextIsolation: true, sandbox: true },
   });
+  // The window only ever shows the app: links that would navigate away open in the system browser
+  // (web links only), and pages get no camera, microphone, location or notification permissions.
+  const appOrigin = `http://127.0.0.1:${port}`;
+  win.webContents.on('will-navigate', (e, url) => {
+    if (new URL(url).origin === appOrigin) return;
+    e.preventDefault();
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+  });
+  win.webContents.session.setPermissionRequestHandler((_wc, permission, done) => done(permission === 'clipboard-sanitized-write'));
   win.loadURL(`http://127.0.0.1:${port}/`);
   win.webContents.setWindowOpenHandler(({ url }) => {
     // Only web links go to the system browser (not file: or other schemes that launch programs).

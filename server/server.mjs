@@ -328,7 +328,9 @@ export function startServer({ port = 8080, host = '127.0.0.1', staticDir, compil
       const st = await stat(file).catch(() => null);
       if (!st) file = join(root, 'index.html');
       else if (st.isDirectory()) file = join(file, 'index.html');
-      const data = await readFile(file);
+      // A folder without index.html, or an unreadable file: plain 404, no file system path in the reply.
+      const data = await readFile(file).catch(() => null);
+      if (!data) return res.writeHead(404).end();
       res.writeHead(200, { 'Content-Type': MIME[extname(file)] ?? 'application/octet-stream' });
       res.end(data);
     } catch (e) {
