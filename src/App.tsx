@@ -1,3 +1,7 @@
+import { ChevronDown, FileDown, FileText, FileUp, Mail, PanelLeft, Redo2, RotateCcw, Trash2, Undo2 } from 'lucide-react';
+import { Applications } from './Applications';
+import { remember } from './history';
+import { ActionMenu } from './ActionMenu';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   DndContext,
@@ -26,9 +30,9 @@ import { letterTex, resumeTex, type FontFlavor } from './latex';
 import { DialogHost, ask, notify } from './dialog';
 import { useDiskSync } from './persist';
 import { DiskButton } from './DiskButton';
-import { exportJson, importJson, slug, uid, useResumeDoc } from './store';
+import { preferences, exportJson, importJson, slug, uid, useResumeDoc } from './store';
 import { defaultLetter, sampleDoc } from './sample';
-import { BASE_JOB_ID, activeJob, jobLabel, type FitMode, type Job, type ResumeDoc, type Variant } from './types';
+import { BASE_JOB_ID, activeJob, forJob, jobLabel, type FitMode, type Job, type ResumeDoc, type Variant } from './types';
 
 type Tab = 'resume' | 'letter';
 
@@ -82,9 +86,16 @@ const collision: CollisionDetection = (args) => {
 };
 
 export default function App() {
-  const { doc, savedAt, setDoc, update, adopt, undo, redo, canUndo, canRedo } = useResumeDoc();
-  const job = activeJob(doc);
-  const sync = useDiskSync({ doc, savedAt }, adopt);
+  const { doc: stored, cacheError, savedAt, setDoc, update, adopt, undo, redo, canUndo, canRedo } = useResumeDoc();
+  const job = activeJob(stored);
+  const doc = useMemo(() => forJob(stored, job), [stored, job]);
+  const [draftCount, setDraftCount] = useState(0);
+  const [documentKey, setDocumentKey] = useState(0);
+  const loadDocument = useCallback((saved: Parameters<typeof adopt>[0]) => {
+    adopt(saved);
+    setDocumentKey(n => n + 1);
+  }, [adopt]);
+  const sync = useDiskSync({ doc: stored, savedAt }, loadDocument, cacheError, draftCount > 0);
 
   // Ctrl/Cmd+Z undoes the last change (typing bursts count as one), Ctrl/Cmd+Shift+Z or Ctrl+Y redoes.
   // Inside the Save-to-apply editors the browser's own text undo is used instead, since those edits aren't applied yet.
@@ -103,14 +114,32 @@ export default function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [undo, redo]);
+  const [historyError, setHistoryError] = useState(false);
+  const lastSnapshot = useRef(stored);
+  useEffect(() => {
+    if (!savedAt || stored === lastSnapshot.current) return;
+    const timer = setTimeout(() => {
+      void remember(stored, 'Automatic', true).then(() => {
+        lastSnapshot.current = stored;
+        setHistoryError(false);
+      }, () => setHistoryError(true));
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [stored, savedAt]);
+  useEffect(() => {
+    if (!draftCount && !cacheError && sync.status.kind !== 'blocked') return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [draftCount, cacheError, sync.status.kind]);
   const [tab, setTab] = useState<Tab>(() => (location.hash === '#cover-letter' ? 'letter' : 'resume'));
   const [view, setView] = useState<View>('preview');
   const [active, setActive] = useState<DragData | null>(null);
   const [overId, setOverId] = useState<string | null>(null);
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
   // The left panel can be hidden to give the page more room; it comes back when an entry is opened.
-  const [libHidden, setLibHidden] = useState(() => localStorage.getItem('resume-editor:libHidden') === '1');
-  useEffect(() => localStorage.setItem('resume-editor:libHidden', libHidden ? '1' : '0'), [libHidden]);
+  const [libHidden, setLibHidden] = useState(() => preferences.getItem('resume-editor:libHidden') === '1');
+  useEffect(() => preferences.setItem('resume-editor:libHidden', libHidden ? '1' : '0'), [libHidden]);
   useEffect(() => {
     if (selectedEntryId) setLibHidden(false);
   }, [selectedEntryId]);
@@ -162,7 +191,7 @@ export default function App() {
     (font: FontFlavor) => letterTex(doc, job, { font, pages: 1, scale: 1, min: 0.85, max: 1 }),
     [doc, job],
   );
-  const baseName = slug([doc.header.name, job.id === BASE_JOB_ID ? '' : job.company].filter(Boolean).join(' '));
+  const baseName = slug([doc.header.name, job.id === BASE_JOB_ID ? '' : [job.company, job.role].filter(Boolean).join(' ')].filter(Boolean).join(' '));
 
   function onDragEnd(e: DragEndEvent) {
     setActive(null);
@@ -206,6 +235,8 @@ export default function App() {
       const copy: Job = {
         ...structuredClone(from),
         id,
+        tracking: {},
+        overrides: {},
         company: '',
         role: '',
         description: '',
@@ -225,10 +256,18 @@ export default function App() {
     });
   }
 
+  function replaceDocument(next: ResumeDoc) {
+    void remember(stored, 'Before replacement', true).catch(() => setHistoryError(true));
+    setDocumentKey(n => n + 1);
+    setSelectedEntryId(null);
+    setDoc(next);
+  }
+
   async function onImport(file: File | undefined) {
     if (!file) return;
     try {
-      setDoc(await importJson(file));
+      const next = await importJson(file);
+      if (await ask('Replace all jobs, letters and unsaved drafts with this file?')) replaceDocument(next);
     } catch (err) {
       void notify(`Could not import: ${(err as Error).message}`);
     }
@@ -259,87 +298,57 @@ export default function App() {
             onClick={() => setLibHidden((h) => !h)}
             aria-pressed={!libHidden}
             title={libHidden ? 'Show the left panel' : 'Hide the left panel (more room for the page)'}
-            aria-label={libHidden ? 'Show the left panel' : 'Hide the left panel'}
+            aria-controls="editor-panel"
           >
-            {libHidden ? '»' : '«'}
+            <PanelLeft />
+            <span className="panel-label">{libHidden ? 'Editor' : 'Page'}</span>
+            <span className="panel-description">{libHidden ? 'Show the left panel' : 'Hide the left panel'}</span>
           </button>
-          <div className="brand">Resume Playground</div>
+          <div className="brand">
+            <svg width="29" height="30" viewBox="0 0 29 30" fill="none" aria-hidden="true">
+              <path d="M1 5 18 1l6 22-17 5z" fill="#80ba9d" />
+              <path d="M9 4h13l6 6v18H9z" fill="#e2fae5" />
+              <path d="M22 4v6h6M13 14h11m-11 4h11m-11 4h7" stroke="#194335" strokeWidth="1.6" />
+            </svg>
+            <span>Resume Playground</span>
+          </div>
+          {draftCount > 0 && <span className="unsaved" title="Drafts are excluded from downloads until saved">{draftCount} unsaved</span>}
           <nav className="tabs" role="tablist">
             <button role="tab" aria-selected={tab === 'resume'} className={`tab ${tab === 'resume' ? 'tab-on' : ''}`} onClick={() => setTab('resume')}>
-              Resume
+              <FileText /> Resume
             </button>
             <button role="tab" aria-selected={tab === 'letter'} className={`tab ${tab === 'letter' ? 'tab-on' : ''}`} onClick={() => setTab('letter')}>
-              Cover letter
+              <Mail /> Cover letter
             </button>
           </nav>
-          <div className="toolbar-group job-picker">
-            <span className="toolbar-label">For</span>
-            <select value={job.id} onChange={(e) => update((d) => void (d.activeJobId = e.target.value))}>
-              {doc.jobs.map((j) => (
-                <option key={j.id} value={j.id}>
-                  {jobLabel(j)}
-                </option>
-              ))}
-            </select>
-            <button onClick={newJob} title="Start a tailored copy of the current resume for a new application">
-              + New job
-            </button>
-            {job.id !== BASE_JOB_ID && (
-              <button className="danger" onClick={deleteJob}>
-                Delete
-              </button>
-            )}
-          </div>
-          {tab === 'resume' && (
-            <div className="toolbar-group" role="group" aria-label="Fit to pages">
-              <span className="toolbar-label">Fit to</span>
-              {fitOptions.map((f) => (
-                <button
-                  key={String(f.value)}
-                  className={`seg ${job.fit === f.value ? 'seg-on' : ''}`}
-                  onClick={() => update((d) => void (activeJob(d).fit = f.value))}
-                >
-                  {f.label}
-                </button>
-              ))}
-              {job.fit === 'off' && (
-                <label className="density">
-                  Size
-                  <input
-                    type="range"
-                    min={0.5}
-                    max={2}
-                    step={0.01}
-                    value={job.density}
-                    onChange={(ev) => update((d) => void (activeJob(d).density = Number(ev.target.value)))}
-                  />
-                  <span>{Math.round(job.density * 100)}%</span>
-                </label>
-              )}
-            </div>
-          )}
-          <div className="toolbar-group">
+          <div className="toolbar-group history-actions">
             <button onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo">
-              ↶
+              <Undo2 />
             </button>
             <button onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
-              ↷
+              <Redo2 />
             </button>
           </div>
           <div className="toolbar-group right">
+            {historyError && <span className="unsaved">History unavailable</span>}
+            <Applications doc={stored} resolved={doc} update={update} replace={replaceDocument}
+              engine={engine} serverUrl={settings.serverUrl} name={baseName}
+              resume={makeResumeTex} letter={makeLetterTex} drafts={draftCount} keywords={keywords} />
             <DiskButton sync={sync} />
             <CompilerSettingsButton settings={settings} onChange={setSettings} engine={engine} serverVersion={serverVersion} />
-            <button onClick={() => exportJson(doc)} title="Save everything (all jobs) to a JSON file">
-              Export
-            </button>
-            <button onClick={() => fileInput.current?.click()}>Import</button>
-            <button
-              onClick={async () => {
-                if (await ask('Replace everything (all jobs and letters) with the sample resume?')) setDoc(sampleDoc());
-              }}
-            >
-              Reset
-            </button>
+            <ActionMenu label="File" trigger={<>File <ChevronDown /></>}>
+              <button onClick={() => exportJson(stored)} title="Save everything (all jobs) to a JSON file">
+                <FileDown /> Export JSON
+              </button>
+              <button onClick={() => fileInput.current?.click()}><FileUp /> Import JSON</button>
+              <button
+                onClick={async () => {
+                  if (await ask('Replace everything (all jobs and letters) with the sample resume?')) replaceDocument(sampleDoc());
+                }}
+              >
+                <RotateCcw /> Reset to sample
+              </button>
+            </ActionMenu>
             <input
               ref={fileInput}
               type="file"
@@ -380,11 +389,29 @@ export default function App() {
           }}
         />
 
-        {tab === 'resume' ? (
-          <>
-            <aside className="left no-print">
-              <JobPanel doc={doc} update={update} keywords={keywords} showTailor />
+        <aside id="editor-panel" className="left no-print">
+          <div className="toolbar-group job-picker">
+            <select aria-label="Current resume" value={job.id} onChange={(e) => update((d) => void (d.activeJobId = e.target.value))}>
+              {doc.jobs.map((j) => (
+                <option key={j.id} value={j.id}>
+                  {jobLabel(j)}
+                </option>
+              ))}
+            </select>
+            <button onClick={newJob} title="Start a tailored copy of the current resume for a new application">
+              + New job
+            </button>
+            {job.id !== BASE_JOB_ID && (
+              <button className="danger" aria-label="Delete job" title="Delete job" onClick={deleteJob}>
+                <Trash2 />
+              </button>
+            )}
+          </div>
+          <JobPanel key={job.id} doc={doc} update={update} keywords={keywords} showTailor={tab === 'resume'} />
+          <div hidden={tab !== 'resume'}>
               <Library
+                key={documentKey}
+                onDraftCount={setDraftCount}
                 doc={doc}
                 update={update}
                 selectedEntryId={selectedEntryId}
@@ -392,7 +419,11 @@ export default function App() {
                 dragging={active}
                 scores={scores}
               />
-            </aside>
+          </div>
+          {tab === 'letter' && <LetterEditor doc={doc} update={update} keywords={keywords} />}
+        </aside>
+        {tab === 'resume' ? (
+          <>
             <Output
               key="resume"
               engine={engine}
@@ -401,6 +432,35 @@ export default function App() {
               fileBase={`${baseName}_Resume`}
               view={view}
               onView={setView}
+              controls={
+                <div className="toolbar-group fit-options" role="group" aria-label="Fit to pages">
+                  <span className="toolbar-label">Fit to</span>
+                  {fitOptions.map((f) => (
+                    <button
+                      key={String(f.value)}
+                      aria-pressed={job.fit === f.value}
+                      className={`seg ${job.fit === f.value ? 'seg-on' : ''}`}
+                      onClick={() => update((d) => void (activeJob(d).fit = f.value))}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                  {job.fit === 'off' && (
+                    <label className="density">
+                      Size
+                      <input
+                        type="range"
+                        min={0.5}
+                        max={2}
+                        step={0.01}
+                        value={job.density}
+                        onChange={(ev) => update((d) => void (activeJob(d).density = Number(ev.target.value)), `density:${job.id}`)}
+                      />
+                      <span>{Math.round(job.density * 100)}%</span>
+                    </label>
+                  )}
+                </div>
+              }
               previewLabel="Edit"
               preview={
                 <Canvas
@@ -419,10 +479,6 @@ export default function App() {
           </>
         ) : (
           <>
-            <aside className="left no-print">
-              <JobPanel doc={doc} update={update} keywords={keywords} showTailor={false} />
-              <LetterEditor doc={doc} update={update} keywords={keywords} />
-            </aside>
             <Output
               key="letter"
               engine={engine}
@@ -502,15 +558,15 @@ const libMax = () => Math.max(LIB_MIN, Math.round(window.innerWidth * 0.7));
 /** Width of the left panel, kept within bounds and remembered in this browser. */
 function useLibWidth() {
   const KEY = 'resume-editor:libWidth';
-  const clamp = (w: number) => Math.round(Math.min(libMax(), Math.max(LIB_MIN, w)));
-  const [w, setW] = useState(() => clamp(Number(localStorage.getItem(KEY)) || LIB_DEFAULT));
-  useEffect(() => localStorage.setItem(KEY, String(w)), [w]);
-  // Stay within bounds when the window gets smaller.
+  // Remember the user's choice, even when a narrow viewport temporarily limits it.
+  const [preferred, setPreferred] = useState(() => Number(preferences.getItem(KEY)) || LIB_DEFAULT);
+  const [limit, setLimit] = useState(libMax);
+  const clamp = (width: number) => Math.round(Math.min(limit, Math.max(LIB_MIN, width)));
+  useEffect(() => preferences.setItem(KEY, String(preferred)), [preferred]);
   useEffect(() => {
-    const onResize = () => setW((x) => clamp(x));
+    const onResize = () => setLimit(libMax());
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return [w, (x: number) => setW(clamp(x))] as const;
+  return [clamp(preferred), (width: number) => setPreferred(clamp(width))] as const;
 }

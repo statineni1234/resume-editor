@@ -93,12 +93,14 @@ export function scoreEntry(e: Entry, kws: Keyword[]): number {
 /** Which keywords the job's current page covers. */
 export function coverage(doc: ResumeDoc, job: Job, kws: Keyword[]): Set<string> {
   const byId = new Map(doc.entries.map((e) => [e.id, e]));
-  const text = job.page
-    .flatMap((ps) => ps.items.map((it) => byId.get(it.entryId)))
-    .filter((e): e is Entry => !!e)
-    .map((e) => entryText(e, 'long'))
-    .join(' ');
-  return new Set(matches(text, kws).map((k) => k.term));
+  const found = new Set<string>();
+  for (const section of job.page) {
+    for (const item of section.items) {
+      const entry = byId.get(item.entryId);
+      if (entry) for (const k of matches(entryText(entry, item.variant), kws)) found.add(k.term);
+    }
+  }
+  return found;
 }
 
 /** The resume bullets that best match the job, for quoting in a cover letter. */

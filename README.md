@@ -47,21 +47,31 @@ about 2–3 s after a first load of about 12 s (engine and fonts download once, 
 
 | You want to… | Do this |
 |---|---|
-| Tailor for a job | **+ New job** (copies the current page), fill in company and role, paste the job description |
-| See keyword coverage | Green keywords are on your page; amber ones are missing. Bars next to library entries show relevance |
-| Let it pick for you | **Auto-tailor this resume**: keeps all jobs (long for relevant, short for the rest), picks the best projects |
-| Add a section or entry to the page | Drag the dark **⠿** handle (section) or the **short** / **long** chip (entry) onto the page |
+| Tailor for a job | **+ New job** copies the current layout and pins, starts with shared wording and the base letter, and clears tracking details. Fill in company, role and job description |
+| See keyword coverage | Green keywords match the selected short or long versions. Click a keyword to find matching wording and add it or switch versions |
+| Let it pick for you | Pin entries to keep their versions. Choose **Preview auto-tailor**, check the proposed order, coverage and changes, then apply or cancel |
+| Add a section or entry to the page | Search the library by title, skill or bullet. Click a short or long chip, or drag entries and sections onto the page |
 | Create entries or sections | **+ Experience / + Project / …** under a section; **New section** at the bottom of the library |
-| Edit an entry or your name & contact | Click it, edit, then **Save** (or Ctrl+S). Nothing changes on the resume until you save; **Cancel** throws the edits away. Unsaved edits are kept (marked *unsaved*) if you close the editor |
+| Edit an entry or your name & contact | Click it, edit, then **Save** (or Ctrl+S). Nothing changes on the resume until you save; **Cancel** throws the edits away. Entry drafts survive switching tabs and jobs in this session. Save before reloading or downloading |
 | Tidy the left panel | **▾ / ▸** folds a section (or **Fold all / Expand all**); **«** hides the whole panel for more page room; drag the bar between the panel and the page to resize it (double-click resets). Clicking outside an open editor closes it |
 | Undo / redo | **Ctrl+Z** / **Ctrl+Shift+Z** (Cmd on a Mac), or **↶ ↷** in the toolbar. A burst of typing undoes as one step |
 | Switch an entry's version | Hover it on the page and click its **short/long** chip |
 | Reorder or remove | Drag; drag back onto the library to remove, or click **×** |
 | Fit to 1 or 2 pages | **Fit to: 1 page / 2 pages**; **Manual** gives a text-size slider (50–200%) |
-| Zoom the page | **− 100% +** above the page, or Ctrl + scroll over it (50–300%). Changes only the view, not the resume |
+| Zoom the page | **Fit** follows the available width. Use **− / +** or Ctrl + scroll for manual zoom |
 | Write the cover letter | **Cover letter** tab. `{{company}}`, `{{role}}`, `{{name}}` fill in; **+ Add** inserts your best-matching bullets |
-| Get files | **PDF** view → **Download PDF**, or **.tex** for the LaTeX source |
-| Keep your work | It saves on every change, no export needed. The toolbar shows where (see below) |
+| Get files | **Download PDF** waits for the current version to compile. The adjacent menu contains the LaTeX source |
+| Keep your work | The toolbar shows the save destination, pending writes and conflicts |
+
+## Applications
+
+On **Base resume**, saving an entry updates its shared wording. For another job, saving an entry creates a job-specific version. **Use shared wording** removes that override. Name, contact details and section names are shared. **Remove from resume** changes only the current page. **Delete everywhere** removes the library entry from every job.
+
+Open **Applications** for three views.
+
+- **Review** checks company, role, letter placeholders, draft status, keyword coverage and page fit. Read the text extracted from each compiled PDF. **Download both PDFs** creates a ZIP containing only the two PDFs. **Download & mark applied** also records the application date and stage. Neither action submits an application.
+- **Tracker** filters jobs by employer, role or stage. Expand a job for its posting URL, deadline, application and interview dates, and notes.
+- **History** stores the last 30 automatic snapshots, named versions and archived ZIPs in this browser’s IndexedDB. Restoring a version replaces all jobs. Download an archived ZIP to retrieve the original files even after changing the library. Keep important ZIPs separately because clearing site data deletes this history.
 
 ## Where your work is saved
 
@@ -73,8 +83,13 @@ about 2–3 s after a first load of about 12 s (engine and fonts download once, 
 | GitHub page, Chrome or Edge | A save file you pick once (**Saved in browser only → Create save file…**) | Written on every change. When you come back, click **Reconnect** once (a browser rule). On another computer, **Open save file…** |
 | GitHub page, other browsers | This browser only | The app asks the browser not to evict it, but clearing browsing data erases it: use **Export** |
 
-The browser also keeps its own copy. When the app opens, whichever copy was changed last wins.
-**Export** / **Import** still work for moving everything elsewhere by hand.
+The editor compares saved copies before writing. If they disagree, open the warning in the toolbar and export your changes first. You can then load the saved version or explicitly keep the current copy. If another tab changed browser storage, export your work and reload. A failed read pauses automatic writes.
+
+Restart the Node server when upgrading. Saves require the revision from the latest read (`If-Match`) or `If-None-Match: *` for a new file. The server keeps the previous 30 versions alongside daily backups. **File → Export JSON** includes all jobs, overrides and tracking details. Browser history and PDF archives stay separate.
+
+## Regression checks
+
+Run `npm test` for server storage checks and `npm run build` for the production app. With Python Playwright, Chromium, native pdfLaTeX and Poppler’s `pdftotext` installed, run `python3 tests/editor.py -v`. The suite starts a temporary server and uses isolated data for each test. The Editor checks workflow runs these checks on pull requests.
 
 ## Turning on GitHub Pages
 

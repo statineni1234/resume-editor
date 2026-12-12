@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { parseFitLog, type FontFlavor } from './latex';
 
 /**
@@ -198,9 +198,9 @@ async function compileInBrowser(tex: string, signal: AbortSignal): Promise<Compi
 
 export type CompileState =
   | { state: 'idle' }
-  | { state: 'compiling'; last?: CompileOutput & { url: string } }
-  | { state: 'done'; result: CompileOutput & { url: string } }
-  | { state: 'error'; message: string; log: string; last?: CompileOutput & { url: string } };
+  | { state: 'compiling'; last?: CompileOutput }
+  | { state: 'done'; result: CompileOutput }
+  | { state: 'error'; message: string; log: string; last?: CompileOutput };
 
 /** Which engine "auto" resolves to, re-checked when settings change. */
 export function useResolvedEngine(settings: CompilerSettings): { engine: 'browser' | 'server' | null; serverVersion: string | null } {
@@ -236,20 +236,22 @@ export function fontFor(engine: 'browser' | 'server'): FontFlavor {
 }
 
 /** Compile whenever `tex` changes (debounced); an edit aborts the compile it supersedes. */
-export function useLatexCompile(engine: 'browser' | 'server' | null, serverUrl: string, tex: string | null, delay = 400): CompileState {
-  const [st, setSt] = useState<CompileState>({ state: 'idle' });
-  const last = useRef<(CompileOutput & { url: string }) | undefined>(undefined);
+export function useLatexCompile(engine: 'browser' | 'server' | null, serverUrl: string, tex: string | null, delay = 400) {
+  const request = useMemo(() => ({ engine, serverUrl, tex }), [engine, serverUrl, tex]);
+  const [completed, setCompleted] = useState<{ request: typeof request; state: CompileState }>();
+  const [attempt, retry] = useState(0);
+  const last = useRef<CompileOutput | undefined>(undefined);
 
   useEffect(() => {
     if (!engine || tex === null) return;
+    const setSt = (state: CompileState) => setCompleted({ request, state });
     const ctrl = new AbortController();
     const timer = setTimeout(async () => {
       setSt({ state: 'compiling', last: last.current });
       try {
         const r = engine === 'server' ? await compileOnServer(serverUrl, tex, ctrl.signal) : await compileInBrowser(tex, ctrl.signal);
         if (ctrl.signal.aborted) return;
-        if (last.current) URL.revokeObjectURL(last.current.url);
-        last.current = { ...r, url: URL.createObjectURL(r.pdf) };
+        last.current = r;
         setSt({ state: 'done', result: last.current });
       } catch (e) {
         if ((e as Error).name === 'AbortError' || ctrl.signal.aborted) return;
@@ -270,7 +272,10 @@ export function useLatexCompile(engine: 'browser' | 'server' | null, serverUrl: 
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [engine, serverUrl, tex, delay]);
+  }, [request, delay, attempt]);
 
-  return st;
+  // Invalidate synchronously, including the debounce interval before the effect runs.
+  const state: CompileState = completed?.request === request
+    ? completed.state : { state: 'compiling', last: last.current };
+  return { state, retry: () => retry(n => n + 1) };
 }

@@ -1,16 +1,16 @@
 import { useMemo } from 'react';
 import { topBullets, type Keyword } from './keywords';
 import { fillPlaceholders, letterDate, letterParagraphs } from './latex';
-import type { Mutator } from './store';
+import type { Update } from './store';
 import { activeJob, type Letter, type ResumeDoc } from './types';
 
-export function LetterEditor({ doc, update, keywords }: { doc: ResumeDoc; update: (fn: Mutator) => void; keywords: Keyword[] }) {
+export function LetterEditor({ doc, update, keywords }: { doc: ResumeDoc; update: Update; keywords: Keyword[] }) {
   const job = activeJob(doc);
   const L = job.letter;
   const set = (patch: Partial<Letter>) =>
     update((d) => {
       Object.assign(activeJob(d).letter, patch);
-    });
+    }, `letter:${job.id}:${Object.keys(patch)[0]}`);
   const suggestions = useMemo(() => topBullets(doc, keywords, 5), [doc, keywords]);
 
   return (

@@ -160,6 +160,8 @@ function sameMachineHost(req) {
   return host === 'localhost' || /^[\d.]+$/.test(host) || host.includes(':') || allowed.includes(host);
 }
 
+const revision = body => '"' + createHash('sha256').update(JSON.stringify(body)).digest('hex') + '"';
+
 export function createStore(dataDir) {
   const file = join(dataDir, 'resume.json');
   const backups = join(dataDir, 'backups');
@@ -168,20 +170,32 @@ export function createStore(dataDir) {
     dir: dataDir,
     async read() {
       const raw = await readFile(file, 'utf8').catch((e) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
-      return raw ? JSON.parse(raw) : null;
+      if (raw === null) return null;
+      const saved = JSON.parse(raw);
+      if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error('Invalid saved document');
+      return saved;
     },
-    write(body) {
+    write(body, expected) {
       // Writes run one at a time; each goes to a temp file first, so a crash never leaves half a file.
-      chain = chain.then(async () => {
+      chain = chain.catch(() => {}).then(async () => {
+        const previous = await this.read();
+        if ((previous ? revision(previous) : null) !== expected) return false;
         await mkdir(backups, { recursive: true });
         const tmp = `${file}.tmp`;
         await writeFile(tmp, JSON.stringify(body, null, 2));
+        if (previous) {
+          const name = `version-${Date.now()}-${sha(JSON.stringify(previous))}.json`;
+          await copyFile(file, join(backups, name));
+          const versions = (await readdir(backups)).filter(f => /^version-\d+-[a-f0-9]+\.json$/.test(f)).sort();
+          await Promise.all(versions.slice(0, -BACKUPS_KEPT).map(f => unlink(join(backups, f))));
+        }
         await rename(tmp, file);
         // One backup per day, the last BACKUPS_KEPT days.
         const today = join(backups, `resume-${new Date().toISOString().slice(0, 10)}.json`);
         await copyFile(file, today);
         const old = (await readdir(backups)).filter((f) => /^resume-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().slice(0, -BACKUPS_KEPT);
         await Promise.all(old.map((f) => unlink(join(backups, f))));
+        return true;
       });
       return chain;
     },
@@ -220,14 +234,16 @@ export function startServer({ port = 8080, host = '0.0.0.0', staticDir, compiler
         if (req.method === 'GET') {
           const saved = await store.read();
           if (!saved) return res.writeHead(404).end();
-          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.writeHead(200, { 'Content-Type': 'application/json', ETag: revision(saved) });
           return res.end(JSON.stringify(saved));
         }
         if (req.method === 'PUT' && req.headers['x-resume-editor'] === '1') {
           const body = JSON.parse(await readBody(req));
           if (typeof body?.savedAt !== 'number' || !body.doc || typeof body.doc !== 'object') throw new Error('Bad document');
-          await store.write(body);
-          return res.writeHead(204).end();
+          const expected = req.headers['if-none-match'] === '*' ? null : req.headers['if-match'];
+          if (expected === undefined) return res.writeHead(428).end();
+          if (!(await store.write(body, expected))) return res.writeHead(412).end();
+          return res.writeHead(204, { ETag: revision(body) }).end();
         }
         return res.writeHead(405).end();
       }

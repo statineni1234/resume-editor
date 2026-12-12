@@ -1,3 +1,5 @@
+import { Settings2 } from 'lucide-react';
+import { useDisclosure } from './ActionMenu';
 import { useState } from 'react';
 import type { CompilerSettings as Settings, EngineChoice } from './compile';
 
@@ -15,13 +17,13 @@ const CHOICES: { value: EngineChoice; label: string; help: string }[] = [
 ];
 
 export function CompilerSettingsButton({ settings, onChange, engine, serverVersion }: Props) {
-  const [open, setOpen] = useState(false);
+  const { open, setOpen, anchor } = useDisclosure();
   const [url, setUrl] = useState(settings.serverUrl);
 
   return (
-    <div className="popover-anchor">
-      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Choose how LaTeX is compiled">
-        <span className={`dot dot-${engine ?? 'none'}`} /> LaTeX: {engine === 'server' ? 'server' : engine === 'browser' ? 'in browser' : '…'}
+    <div className="popover-anchor" ref={anchor}>
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} title="LaTeX compiler settings" aria-label={`LaTeX settings, ${engine ?? 'connecting'}`}>
+        <Settings2 />
       </button>
       {open && (
         <div className="popover" role="dialog" aria-label="LaTeX compiler">

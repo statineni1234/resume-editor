@@ -56,7 +56,18 @@ export interface Letter {
 }
 
 /** A target job: its own resume layout and cover letter. The first job is the base resume. */
+export const STAGES = ['Draft', 'Applied', 'Interview', 'Offer', 'Rejected', 'Withdrawn'] as const;
 export interface Job {
+  overrides?: Record<string, Entry>;
+  pins?: string[];
+  tracking?: {
+    status?: typeof STAGES[number];
+    url?: string;
+    applied?: string;
+    deadline?: string;
+    interview?: string;
+    notes?: string;
+  };
   id: string;
   company: string;
   role: string;
@@ -81,6 +92,13 @@ export const BASE_JOB_ID = 'base';
 
 export function activeJob(doc: ResumeDoc): Job {
   return doc.jobs.find((j) => j.id === doc.activeJobId) ?? doc.jobs[0];
+}
+
+/** Resolve the active application's wording without modifying the shared library. */
+export function forJob(doc: ResumeDoc, job: Job): ResumeDoc {
+  const overrides = job.overrides;
+  if (!overrides) return doc;
+  return { ...doc, entries: doc.entries.map(e => Object.hasOwn(overrides, e.id) ? overrides[e.id] : e) };
 }
 
 export function jobLabel(job: Job): string {

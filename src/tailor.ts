@@ -46,6 +46,12 @@ export function autoTailor(doc: ResumeDoc, job: Job, kws: Keyword[]): PageSectio
         }
         items = entries.map((e) => ({ id: uid('pi'), entryId: e.id, variant: 'long' }));
     }
+    // Preserve the selected wording and relative position of pinned entries.
+    if (existing && job.pins?.length) {
+      const pinned = existing.items.filter(i => job.pins!.includes(i.entryId));
+      items = items.filter(i => !pinned.some(p => p.entryId === i.entryId));
+      for (const item of pinned) items.splice(existing.items.indexOf(item), 0, item);
+    }
     if (items.length) result.push({ id: existing?.id ?? uid('ps'), sectionId, items });
   }
   return result;

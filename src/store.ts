@@ -1,3 +1,4 @@
+import { validate } from './validate';
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { BASE_JOB_ID, type Entry, type FitMode, type PageSection, type ResumeDoc, type Section, type SectionKind } from './types';
 import { defaultLetter, sampleDoc } from './sample';
@@ -22,9 +23,9 @@ interface ResumeDocV1 {
 export function migrate(raw: unknown): ResumeDoc {
   const d = raw as ResumeDoc | ResumeDocV1;
   if (!d || !Array.isArray(d.sections) || !Array.isArray(d.entries)) throw new Error('Not a resume-editor file');
-  if (d.version === 2) return d;
+  if (d.version === 2) return validate(d);
   if (d.version === 1) {
-    return {
+    return validate({
       version: 2,
       header: d.header,
       sections: d.sections,
@@ -33,110 +34,127 @@ export function migrate(raw: unknown): ResumeDoc {
       jobs: [
         { id: BASE_JOB_ID, company: '', role: '', description: '', page: d.page, fit: d.fit, density: d.density, letter: defaultLetter() },
       ],
-    };
+    });
   }
   throw new Error('Unknown file version');
 }
 
-function load(): ResumeDoc {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem('resume-editor:doc:v1');
-    if (raw) return migrate(JSON.parse(raw));
-  } catch {
-    /* fall through to sample */
-  }
-  return sampleDoc();
-}
-
-export type Mutator = (draft: ResumeDoc) => void;
-
 const SAVED_AT_KEY = 'resume-editor:savedAt';
 const HISTORY_MAX = 200;
-/** Changes closer together than this (e.g. typing in a field) undo as one step. */
-const COALESCE_MS = 1000;
+export type Mutator = (draft: ResumeDoc) => void;
+export type Update = (fn: Mutator, group?: string) => void;
+
+// Layout preferences are optional even if storage is full or disabled.
+export const preferences = {
+  getItem(key: string) {
+    try { return localStorage.getItem(key); } catch { return null; }
+  },
+  setItem(key: string, value: string) {
+    try { localStorage.setItem(key, value); } catch { /* keep the in-memory preference */ }
+  },
+};
+
+function load() {
+  const raw = preferences.getItem(STORAGE_KEY);
+  const json = raw ?? preferences.getItem('resume-editor:doc:v1');
+  try {
+    return { raw, doc: json !== null ? migrate(JSON.parse(json)) : sampleDoc(),
+      savedAt: json ? Number(preferences.getItem(SAVED_AT_KEY) ?? 1) : 0 };
+  } catch {
+    return { raw, doc: sampleDoc(), savedAt: 0, invalid: true };
+  }
+}
 
 export function useResumeDoc() {
-  const [doc, setDocState] = useState<ResumeDoc>(load);
-  /** When this browser's copy last changed (0 = never edited here, e.g. the first-run sample). */
-  const [savedAt, setSavedAt] = useState(() => Number(localStorage.getItem(SAVED_AT_KEY)) || 0);
+  const [initial] = useState(load);
+  const [doc, setDocState] = useState(initial.doc);
+  const [savedAt, setSavedAt] = useState(initial.savedAt);
   const docRef = useRef(doc);
-  docRef.current = doc;
+  const cached = useRef(initial.raw);
+  const [cacheError, setCacheError] = useState(initial.invalid ? 'Unreadable browser copy' : '');
 
-  useEffect(() => {
-    const json = JSON.stringify(doc);
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (json === stored) return;
-    // The very first write (nothing stored yet) is the sample, not an edit: it must not beat a saved copy.
-    const t = stored === null ? 0 : Date.now();
-    try {
-      localStorage.setItem(STORAGE_KEY, json);
-      localStorage.setItem(SAVED_AT_KEY, String(t));
-    } catch {
-      /* storage full or blocked: the disk copy (if any) still gets it */
+  const checkCache = useCallback(() => {
+    if (preferences.getItem(STORAGE_KEY) !== cached.current) {
+      setCacheError('Another tab changed this document');
+      return false;
     }
-    setSavedAt(t);
-  }, [doc]);
+    return true;
+  }, []);
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY || !e.key) checkCache();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [checkCache]);
+
+  const publish = useCallback((next: ResumeDoc, time?: number) => {
+    docRef.current = next;
+    setDocState(next);
+    setSavedAt(t => time ?? Math.max(Date.now(), t + 1));
+  }, []);
+  useEffect(() => {
+    if (initial.invalid || (doc === initial.doc && savedAt === initial.savedAt) || !checkCache()) return;
+    try {
+      const json = JSON.stringify(doc);
+      localStorage.setItem(STORAGE_KEY, json);
+      cached.current = json;
+      localStorage.setItem(SAVED_AT_KEY, String(savedAt));
+      setCacheError('');
+    } catch {
+      setCacheError('Browser storage failed');
+    }
+  }, [doc, savedAt, initial, checkCache]);
 
   // ---- Undo / redo ----
   const past = useRef<ResumeDoc[]>([]);
   const future = useRef<ResumeDoc[]>([]);
-  const lastChange = useRef(0);
-  const [, bump] = useState(0);
+  const lastChange = useRef({ group: '', time: 0 });
 
-  const commit = useCallback((next: ResumeDoc, coalesce: boolean) => {
+  const commit = useCallback((next: ResumeDoc, group?: string) => {
     const now = Date.now();
-    if (!(coalesce && now - lastChange.current < COALESCE_MS && past.current.length)) {
+    if (!(group && group === lastChange.current.group && now - lastChange.current.time < 1000 && past.current.length)) {
       past.current.push(docRef.current);
       if (past.current.length > HISTORY_MAX) past.current.shift();
     }
-    lastChange.current = coalesce ? now : 0;
+    lastChange.current = { group: group ?? '', time: now };
     future.current = [];
-    docRef.current = next;
-    setDocState(next);
-    bump((n) => n + 1);
-  }, []);
+    publish(next);
+  }, [publish]);
 
-  /** Apply a mutation to a deep copy of the document (undoable; quick successive edits merge into one step). */
+  /** Apply a mutation to a deep copy of the document (undoable; only consecutive edits of the same named field merge). */
   const update = useCallback(
-    (fn: Mutator) => {
+    (fn: Mutator, group?: string) => {
       const next = structuredClone(docRef.current);
       fn(next);
-      commit(next, true);
+      commit(next, group);
     },
     [commit],
   );
 
   /** Replace the whole document (Import, Reset): one undo step of its own. */
-  const setDoc = useCallback((d: ResumeDoc) => commit(d, false), [commit]);
+  const setDoc = useCallback((d: ResumeDoc) => commit(d), [commit]);
 
   const step = useCallback((from: MutableRefObject<ResumeDoc[]>, to: MutableRefObject<ResumeDoc[]>) => {
     const d = from.current.pop();
     if (!d) return;
     to.current.push(docRef.current);
-    lastChange.current = 0;
-    docRef.current = d;
-    setDocState(d);
-    bump((n) => n + 1);
-  }, []);
+    lastChange.current.group = '';
+    publish(d);
+  }, [publish]);
   const undo = useCallback(() => step(past, future), [step]);
   const redo = useCallback(() => step(future, past), [step]);
 
   /** Take a newer copy from disk without counting it as an edit here. */
   const adopt = useCallback((s: { doc: ResumeDoc; savedAt: number }) => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(s.doc));
-      localStorage.setItem(SAVED_AT_KEY, String(s.savedAt));
-    } catch {
-      /* ignore */
-    }
     past.current = [];
     future.current = [];
-    docRef.current = s.doc;
-    setSavedAt(s.savedAt);
-    setDocState(s.doc);
-  }, []);
+    lastChange.current.group = '';
+    publish(s.doc, s.savedAt);
+  }, [publish]);
 
   return {
+    cacheError,
     doc,
     savedAt,
     setDoc,
@@ -191,8 +209,10 @@ export async function download(name: string, data: Blob | string, type: string):
       save: (r: { filename: string; data: Blob | string }) => Promise<unknown>;
     } | null;
     if (d) {
-      await d.save({ filename: name, data }).catch(() => {});
-      return;
+      try {
+        await d.save({ filename: name, data });
+        return;
+      } catch { /* try the ordinary download path below */ }
     }
   }
   const a = document.createElement('a');
