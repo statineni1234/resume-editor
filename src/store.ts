@@ -203,6 +203,12 @@ export async function importJson(file: File): Promise<ResumeDoc> {
  * (the sandbox blocks ordinary ones); everywhere else, an ordinary download link.
  */
 export async function download(name: string, data: Blob | string, type: string): Promise<void> {
+  if (import.meta.env.VITE_MOBILE === '1') {
+    // The iOS / Android app has no downloads folder: write the file, then open the share sheet
+    // (Save to Files, Drive, Mail, ...).
+    const { shareFile } = await import('./mobileShare');
+    return shareFile(name, typeof data === 'string' ? new Blob([data], { type }) : data);
+  }
   const host = (window as unknown as { claude?: { use: (n: string) => Promise<unknown> } }).claude;
   if (host?.use) {
     const d = (await host.use('downloads').catch(() => null)) as {

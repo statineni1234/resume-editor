@@ -98,6 +98,13 @@ type Siglum = import('@siglum/engine').SiglumCompiler;
  */
 const LOCAL_RUNTIME = import.meta.env.VITE_SIGLUM_LOCAL as string | undefined;
 export const IS_STATIC_BUILD = !!LOCAL_RUNTIME;
+/** The artifact build renames the engine's data files and needs a fetch shim; the mobile build doesn't. */
+const NEEDS_SHIM = import.meta.env.VITE_SIGLUM_SHIM !== '0';
+/**
+ * The iOS / Android app (Capacitor): the same WebAssembly engine, shipped inside the app, so it
+ * compiles on the device with no network. Built by `npm run build:mobile`.
+ */
+export const IS_MOBILE_APP = import.meta.env.VITE_MOBILE === '1';
 function localRuntime(folder: string) {
   const base = new URL(folder.replace(/\/?$/, '/'), location.href).href.replace(/\/$/, '');
   return {
@@ -141,10 +148,12 @@ export function warmBrowserEngine(): Promise<Siglum> {
       let runtime, worker = workerUrl;
       if (LOCAL_RUNTIME) {
         runtime = localRuntime(LOCAL_RUNTIME);
-        const { installSandboxFetch, workerWrapper } = await import('./sandboxFetch');
-        installSandboxFetch(runtime.ctanProxyUrl);
-        const code = workerWrapper(runtime.ctanProxyUrl, new URL(workerUrl, location.href).href);
-        worker = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+        if (NEEDS_SHIM) {
+          const { installSandboxFetch, workerWrapper } = await import('./sandboxFetch');
+          installSandboxFetch(runtime.ctanProxyUrl);
+          const code = workerWrapper(runtime.ctanProxyUrl, new URL(workerUrl, location.href).href);
+          worker = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+        }
       } else {
         runtime = await resolveRuntime();
       }
@@ -260,7 +269,9 @@ export function useLatexCompile(engine: 'browser' | 'server' | null, serverUrl: 
           message:
             e instanceof LatexError
               ? e.message
-              : engine === 'browser'
+              : engine === 'browser' && IS_MOBILE_APP
+                ? `The on-device LaTeX engine failed to start: ${(e as Error).message}`
+                : engine === 'browser'
                 ? "Couldn't load the in-browser LaTeX engine — this page may not be allowed to reach the internet. Use Copy LaTeX, or open the GitHub Pages or desktop version."
                 : `Compile server unreachable: ${(e as Error).message}`,
           log: e instanceof LatexError ? e.log : '',

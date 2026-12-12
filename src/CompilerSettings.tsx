@@ -1,7 +1,7 @@
 import { Settings2 } from 'lucide-react';
 import { useDisclosure } from './ActionMenu';
 import { useState } from 'react';
-import type { CompilerSettings as Settings, EngineChoice } from './compile';
+import { IS_MOBILE_APP, type CompilerSettings as Settings, type EngineChoice } from './compile';
 
 interface Props {
   settings: Settings;
@@ -11,8 +11,10 @@ interface Props {
 }
 
 const CHOICES: { value: EngineChoice; label: string; help: string }[] = [
-  { value: 'auto', label: 'Automatic', help: 'Use a compile server when one answers, otherwise compile in the browser.' },
-  { value: 'browser', label: 'In this browser', help: 'TeX Live in WebAssembly. Nothing to install; downloads the engine once.' },
+  { value: 'auto', label: 'Automatic', help: IS_MOBILE_APP ? 'Compile on this device, or on the compile server below if you enter one.' : 'Use a compile server when one answers, otherwise compile in the browser.' },
+  IS_MOBILE_APP
+    ? { value: 'browser', label: 'On this device', help: 'TeX Live in WebAssembly, built into the app. Works offline.' }
+    : { value: 'browser', label: 'In this browser', help: 'TeX Live in WebAssembly. Nothing to install; downloads the engine once.' },
   { value: 'server', label: 'Compile server', help: 'Native pdflatex from Docker, the desktop app or `npm run server`. Fastest.' },
 ];
 

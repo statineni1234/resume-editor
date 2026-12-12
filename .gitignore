@@ -5,3 +5,5 @@ release
 *.tsbuildinfo
 dist-artifact
 data/
+dist-mobile
+.siglum-cache

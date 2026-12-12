@@ -74,7 +74,13 @@ export function DiskButton({ sync }: { sync: Sync }) {
               </div>
             </>
           )}
-          {s.kind === 'browser' && (
+          {s.kind === 'browser' && import.meta.env.VITE_MOBILE === '1' && (
+            <p>
+              Every change is saved inside the app on this device. Deleting the app erases it: use <b>File → Export JSON</b> to keep a copy
+              (it opens the share sheet, so you can save it to Files, Drive or email).
+            </p>
+          )}
+          {s.kind === 'browser' && import.meta.env.VITE_MOBILE !== '1' && (
             <>
               <p>
                 Right now your work is only saved <b>inside this browser</b>. Clearing browsing data would erase it.
@@ -112,7 +118,7 @@ function describe(s: DiskStatus): { dot: string; label: string } {
     case 'checking':
       return { dot: 'dot-local', label: 'Checking storage…' };
     case 'browser':
-      return { dot: 'dot-local', label: 'Saved in browser only' };
+      return { dot: 'dot-local', label: import.meta.env.VITE_MOBILE === '1' ? 'Saved on this device' : 'Saved in browser only' };
     case 'server':
     case 'file': {
       const where = s.kind === 'server' ? 'to disk' : `to ${s.name}`;

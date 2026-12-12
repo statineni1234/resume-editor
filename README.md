@@ -25,6 +25,7 @@ fit it to **1 or 2 pages**, and download the PDF. A second tab writes the matchi
 | Desktop app | `npm install` then `npm run desktop` | opens a window | your `pdflatex` if installed, else in-browser |
 | Development | `npm run dev` (and `npm run server` alongside) | http://localhost:5173 | either |
 | Self-contained static build | `npm run build:artifact` → `dist-artifact/` (~57 MB) | any static host | in-browser engine shipped beside the page, no outside requests |
+| iPhone / Android app | `npm run build:mobile`, then `npx cap open ios` or `npx cap open android` (see below) | the app | TeX Live in WebAssembly inside the app, on the phone, offline |
 
 The **LaTeX** button in the toolbar picks the compiler: automatic (server when one answers, otherwise the
 browser), in-browser only, or a compile server at an address you give. The GitHub Pages site can use a Docker
@@ -73,6 +74,35 @@ Open **Applications** for three views.
 - **Tracker** filters jobs by employer, role or stage. Expand a job for its posting URL, deadline, application and interview dates, and notes.
 - **History** stores the last 30 automatic snapshots, named versions and archived ZIPs in this browser’s IndexedDB. Restoring a version replaces all jobs. Download an archived ZIP to retrieve the original files even after changing the library. Keep important ZIPs separately because clearing site data deletes this history.
 
+## Mobile app (iOS and Android)
+
+The phone app compiles LaTeX **on the device**, with the same engine as the web version: TeX Live compiled to
+WebAssembly, with every file it needs packed into the app (~58 MB). It needs no network, server or downloads,
+and makes the same PDF as the web version.
+
+| | iOS | Android |
+|---|---|---|
+| App shell | Capacitor (`ios/`) | Capacitor (`android/`) |
+| LaTeX engine | TeX Live WebAssembly in WKWebView | TeX Live WebAssembly in Android WebView |
+| Network needed to compile | No | No |
+| Download PDF / Export | Opens the share sheet (Save to Files, Mail, …) | Opens the share sheet (Drive, Gmail, …) |
+| Where your work is saved | Inside the app; removed only if you delete the app | Same |
+| Get a build without installing anything | **Actions → Mobile apps** → `resume-playground-ios-simulator` (Simulator only) | **Actions → Mobile apps** → `resume-playground-android` (an APK you can install) |
+| Build it yourself | macOS with Xcode, Node 24+ | Android Studio, Node 24+ |
+
+```bash
+npm install
+npm run build:mobile      # builds the page, packs the TeX engine into dist-mobile/, copies it into ios/ and android/
+npx cap open android      # or: npx cap open ios
+```
+
+Then press **Run** in Android Studio or Xcode. To put it on an iPhone, pick your Apple developer team under
+**Signing & Capabilities** in Xcode; to publish it, use Xcode's **Archive** and Android Studio's **Generate Signed Bundle**.
+
+Why not native `pdflatex`? iOS doesn't let apps run separate programs, so TeX would have to be rewritten as a
+library, and Android would need its own separate build. The WebAssembly engine already runs in both phones' web views.
+Measured on an emulated Pixel 7: the first compile takes about 5 s after the app opens. Later ones are faster.
+
 ## Where your work is saved
 
 | Running it as | Saved to | Notes |
@@ -110,6 +140,8 @@ Run `npm test` for server storage checks and `npm run build` for the production 
 | `server/` | Compile server (Node, no dependencies) that also serves the built app |
 | `electron/main.cjs` | Desktop window; starts the compile server on a private port |
 | `Dockerfile`, `.github/workflows/pages.yml` | Container with TeX Live; GitHub Pages deployment |
+| `ios/`, `android/`, `capacitor.config.json`, `src/mobileShare.ts` | Mobile apps (Capacitor); share-sheet downloads |
+| `.github/workflows/mobile.yml` | Builds the Android APK and the iOS Simulator app |
 
 Built with React, Vite, TypeScript, dnd-kit, pdf.js and [Siglum](https://github.com/SiglumProject/siglum)
 (TeX Live in WebAssembly, MIT).

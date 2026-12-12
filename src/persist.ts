@@ -32,7 +32,7 @@ export function parseSaved(text: string, fallbackTime: number): Saved {
 const api = (p: string) => new URL(`api/${p}`, location.origin + '/').href;
 
 async function serverHasStorage(): Promise<boolean> {
-  if (/\.github\.io$/.test(location.hostname) || location.protocol === 'file:') return false;
+  if (import.meta.env.VITE_MOBILE === '1' || /\.github\.io$/.test(location.hostname) || location.protocol === 'file:') return false;
   try {
     const r = await fetch(api('health'), { signal: AbortSignal.timeout(2500) });
     return r.ok && ((await r.json()) as { storage?: boolean }).storage === true;
