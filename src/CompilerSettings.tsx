@@ -15,7 +15,7 @@ const CHOICES: { value: EngineChoice; label: string; help: string }[] = [
   IS_MOBILE_APP
     ? { value: 'browser', label: 'On this device', help: 'TeX Live in WebAssembly, built into the app. Works offline.' }
     : { value: 'browser', label: 'In this browser', help: 'TeX Live in WebAssembly. Nothing to install; downloads the engine once.' },
-  { value: 'server', label: 'Compile server', help: 'Native pdflatex from Docker, the desktop app or `npm run server`. Fastest.' },
+  { value: 'server', label: 'Compile server', help: 'Native pdflatex from the desktop app or `npm start`. Fastest.' },
 ];
 
 export function CompilerSettingsButton({ settings, onChange, engine, serverVersion }: Props) {
@@ -50,7 +50,7 @@ export function CompilerSettingsButton({ settings, onChange, engine, serverVersi
             {serverVersion ? (
               <>Server found: {serverVersion}</>
             ) : (
-              <>No compile server at {settings.serverUrl || 'this site'}. Run <code>docker compose up</code> and enter http://localhost:8080 to use it.</>
+              <>No compile server at {settings.serverUrl || 'this site'}. Run <code>npm start</code> and enter http://localhost:8080 to use it.</>
             )}
           </p>
           <button onClick={() => setOpen(false)}>Done</button>

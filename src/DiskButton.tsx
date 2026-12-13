@@ -60,7 +60,7 @@ export function DiskButton({ sync }: { sync: Sync }) {
                 Every change is saved to <b>resume.json</b> on this computer by the app, with a backup for each of the last 30 days.
                 No export needed.
               </p>
-              <p className="hint">Docker: kept in the <code>resume-data</code> volume. Desktop app: in the app's own data folder.</p>
+              <p className="hint">Desktop app: in the app's own data folder. <code>npm start</code>: in <code>./data</code>.</p>
             </>
           )}
           {s.kind === 'file' && (
@@ -97,7 +97,7 @@ export function DiskButton({ sync }: { sync: Sync }) {
                 </>
               ) : (
                 <p className="hint">
-                  Saving to a file needs Chrome or Edge. Otherwise, run the Docker or desktop version, which saves to disk on its own.
+                  Saving to a file needs Chrome or Edge. Otherwise, run the desktop version, which saves to disk on its own.
                 </p>
               )}
             </>

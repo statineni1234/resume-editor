@@ -5,7 +5,7 @@ import { parseFitLog, type FontFlavor } from './latex';
  * Two ways to turn LaTeX into a PDF:
  *  - "browser": TeX Live compiled to WebAssembly (Siglum), runs on the page itself. Works on
  *    GitHub Pages with no install. Downloads the engine once (cached by the browser afterwards).
- *  - "server": native pdflatex behind `npm run server` / Docker / the desktop app. ~5-10x faster.
+ *  - "server": native pdflatex behind `npm start` / `npm run server` / the desktop app. ~5-10x faster.
  * "auto" uses the server when one answers, otherwise the browser.
  */
 export type EngineChoice = 'auto' | 'browser' | 'server';

@@ -16,7 +16,7 @@ const staticDir = opt('static', join(here, '..', 'dist'));
 const compiler = createCompiler({ engine: process.env.LATEX_ENGINE ?? 'pdflatex' });
 
 const dataDir = opt('data', process.env.DATA_DIR ?? join(process.cwd(), 'data'));
-// RESUME_HOST=0.0.0.0 makes it reachable from other devices (the Docker image sets it inside the container).
+// RESUME_HOST=0.0.0.0 makes it reachable from other devices.
 const server = await startServer({ port, host: process.env.RESUME_HOST ?? '127.0.0.1', staticDir, compiler, store: createStore(dataDir) });
 const engine = await compiler.isAvailable();
 console.log(`Resume Playground on http://localhost:${server.address().port}`);

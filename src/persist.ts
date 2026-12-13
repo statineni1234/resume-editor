@@ -1,5 +1,5 @@
 // Keeps your work somewhere sturdier than the browser's own storage, without exporting:
-//  - Docker / desktop app / `npm run server`: the app's server writes it to disk (with daily backups).
+//  - desktop app / `npm run server`: the app's server writes it to disk (with daily backups).
 //  - GitHub Pages (no server): a save file you pick once on your computer, written on every change
 //    (Chrome and Edge; the browser asks for one click to reconnect it when you come back).
 // Never write until both copies are read and reconciled.

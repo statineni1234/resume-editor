@@ -20,7 +20,6 @@ fit it to **1 or 2 pages**, and download the PDF. A second tab writes the matchi
 | Mode | Command | Open | LaTeX compiles with |
 |---|---|---|---|
 | GitHub Pages | nothing to install | the live site | TeX Live in your browser (WebAssembly) |
-| Docker | `docker compose up --build` | http://localhost:8080 | native `pdflatex` in the container (fastest) |
 | Local | `npm install` then `npm start` | http://localhost:8080 | your `pdflatex` if installed, else in-browser |
 | Desktop app | `npm install` then `npm run desktop` | opens a window | your `pdflatex` if installed, else in-browser |
 | Development | `npm run dev` (and `npm run server` alongside) | http://localhost:5173 | either |
@@ -28,8 +27,8 @@ fit it to **1 or 2 pages**, and download the PDF. A second tab writes the matchi
 | iPhone / Android app | `npm run build:mobile`, then `npx cap open ios` or `npx cap open android` (see below) | the app | TeX Live in WebAssembly inside the app, on the phone, offline |
 
 The **LaTeX** button in the toolbar picks the compiler: automatic (server when one answers, otherwise the
-browser), in-browser only, or a compile server at an address you give. The GitHub Pages site can use a Docker
-container running on your machine: enter `http://localhost:8080` there.
+browser), in-browser only, or a compile server at an address you give. The GitHub Pages site can use the server from
+`npm start` running on your machine: enter `http://localhost:8080` there.
 
 ## How fast compiling works
 
@@ -107,7 +106,6 @@ Measured on an emulated Pixel 7: the first compile takes about 5 s after the app
 
 | Running it as | Saved to | Notes |
 |---|---|---|
-| Docker | `resume.json` in the `resume-data` volume | Plus a backup per day for 30 days. Survives rebuilds; only `docker compose down -v` deletes it |
 | Desktop app | `resume.json` in the app's data folder | Plus daily backups |
 | `npm run server` | `./data/resume.json` (`--data` or `DATA_DIR` to change) | Plus daily backups |
 | GitHub page, Chrome or Edge | A save file you pick once (**Saved in browser only → Create save file…**) | Written on every change. When you come back, click **Reconnect** once (a browser rule). On another computer, **Open save file…** |
@@ -129,7 +127,7 @@ The compile server treats every document as untrusted, because LaTeX can read fi
 |---|---|
 | TeX can't read or write outside its work folder, or run programs | `openin_any=p`, `openout_any=p`, `shell_escape=f` on every run |
 | Other websites can't use the server or read its results | Only the GitHub Pages site and the mobile apps get CORS access (add more with `RESUME_ALLOWED_ORIGINS=https://a.example,https://b.example`). The API answers only to `localhost` and IP addresses, which stops DNS-rebinding sites from posing as the server |
-| Other devices on your network can't reach it | Listens on `127.0.0.1` (`RESUME_HOST` changes it). Docker publishes on `127.0.0.1:8080` only |
+| Other devices on your network can't reach it | Listens on `127.0.0.1` (`RESUME_HOST` changes it) |
 | Saved work answers to this computer only | `/api/doc` accepts only `localhost`, `127.x.x.x` and `::1` (add names with `RESUME_ALLOWED_HOSTS`) |
 
 To use it from another device on purpose, run with `RESUME_HOST=0.0.0.0` and add that device's page origin to
@@ -154,7 +152,7 @@ your saved resume, so only do this on a network you trust.
 | `src/Output.tsx`, `src/PdfView.tsx` | Preview/PDF pane; draws PDFs with pdf.js |
 | `server/` | Compile server (Node, no dependencies) that also serves the built app |
 | `electron/main.cjs` | Desktop window; starts the compile server on a private port |
-| `Dockerfile`, `.github/workflows/pages.yml` | Container with TeX Live; GitHub Pages deployment |
+| `.github/workflows/pages.yml` | GitHub Pages deployment |
 | `ios/`, `android/`, `capacitor.config.json`, `src/mobileShare.ts` | Mobile apps (Capacitor); share-sheet downloads |
 | `.github/workflows/mobile.yml` | Builds the Android APK and the iOS Simulator app |
 
