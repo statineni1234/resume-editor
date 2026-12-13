@@ -11,9 +11,11 @@ fit it to **1 or 2 pages**, and download the PDF. A second tab writes the matchi
 
 ![Cover letter tab](docs/screenshots/cover-letter.png)
 
+![The four resume fonts: Charter, Palatino, Helvetica and Lato](docs/screenshots/fonts.png)
+
 <sub>Screenshots use made-up example data.</sub>
 
-**Live site:** https://statineni1234.github.io/resume-editor/ (after GitHub Pages is turned on, see below)
+**Live site:** https://statineni1234.github.io/resume-editor/ (nothing to install; redeploys on every push to `main`)
 
 ## Ways to run it
 
@@ -118,9 +120,17 @@ The editor compares saved copies before writing. If they disagree, open the warn
 
 Restart the Node server when upgrading. Saves require the revision from the latest read (`If-Match`) or `If-None-Match: *` for a new file. The server keeps the previous 30 versions alongside daily backups. **File → Export JSON** includes all jobs, overrides and tracking details. Browser history and PDF archives stay separate.
 
-## Regression checks
+## Fonts for a local `pdflatex`
 
-Fonts for a local `pdflatex`: Charter ships with TeX Live's recommended fonts; Palatino and Helvetica need TeX Gyre (Debian/Ubuntu: `tex-gyre`); Lato needs the `lato` package (Debian/Ubuntu: `texlive-fonts-extra`; MacTeX and full TeX Live include all four). The in-browser engine downloads any of them on first use.
+| Font | Comes from | Debian / Ubuntu package |
+|---|---|---|
+| Charter (default) | TeX Live's recommended fonts | `texlive-fonts-recommended` |
+| Palatino, Helvetica | TeX Gyre | `tex-gyre` |
+| Lato | the `lato` package | `texlive-fonts-extra` |
+
+MacTeX and a full TeX Live include all four. The in-browser engine downloads any of them on first use.
+
+## Regression checks
 
 Run `npm test` for server storage checks and `npm run build` for the production app. With Python Playwright, Chromium, native pdfLaTeX and Poppler’s `pdftotext` and `pdffonts` installed, run `python3 tests/editor.py -v`. The suite starts a temporary server and uses isolated data for each test. The Editor checks workflow runs these checks on pull requests.
 
@@ -139,11 +149,15 @@ To use it from another device on purpose, run with `RESUME_HOST=0.0.0.0` and add
 `RESUME_ALLOWED_ORIGINS`. Anyone on that network can then compile documents on your machine and read or replace
 your saved resume, so only do this on a network you trust.
 
-## Turning on GitHub Pages
+## GitHub Actions
 
-1. Merge this branch into `main`.
-2. In the repository on GitHub: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-3. The **Deploy to GitHub Pages** workflow runs on every push to `main` (or run it from the Actions tab).
+| Workflow | Runs on | What it does |
+|---|---|---|
+| **Deploy to GitHub Pages** (`pages.yml`) | every push to `main`, or by hand | Builds the app and publishes the live site |
+| **Mobile apps** (`mobile.yml`) | pushes and pull requests that change the app, or by hand | Builds the Android APK and the iOS Simulator app as downloadable artifacts |
+| **Editor checks** (`checks.yml`) | pull requests, or by hand | `npm test`, the production build and the browser test suite |
+
+On a fork, turn the site on under **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 
 ## Project layout
 
@@ -152,14 +166,19 @@ your saved resume, so only do this on a network you trust.
 | `src/latex.ts` | LaTeX templates for the resume and letter, escaping, the in-TeX fit-to-pages macro |
 | `src/compile.ts` | The two compilers (server and in-browser WebAssembly) and the background-compile hook |
 | `src/keywords.ts`, `src/tailor.ts` | Job-description keywords, relevance scores, auto-tailor |
+| `src/ats.ts`, `src/AtsView.tsx` | ATS check: reads the compiled PDF back as plain text and lists what to fix |
+| `src/Applications.tsx`, `src/history.ts` | Applications review, tracker and version history (IndexedDB) |
+| `src/store.ts`, `src/persist.ts`, `src/validate.ts` | App state, saving to disk or a save file, checks on loaded files |
+| `src/dates.ts`, `src/DateRangeInput.tsx` | Month/year date pickers and newest-first sorting |
+| `src/pdfCache.ts` | Finished compiles kept in memory and IndexedDB, so the same LaTeX never compiles twice |
 | `src/Library.tsx`, `src/Canvas.tsx` | Library panel and drag-and-drop page |
 | `src/JobPanel.tsx`, `src/LetterTab.tsx` | Target job panel; cover letter editor and preview |
 | `src/Output.tsx`, `src/PdfView.tsx` | Preview/PDF pane; draws PDFs with pdf.js |
 | `server/` | Compile server (Node, no dependencies) that also serves the built app |
 | `electron/main.cjs` | Desktop window; starts the compile server on a private port |
-| `.github/workflows/pages.yml` | GitHub Pages deployment |
+| `tests/` | Server storage tests (`npm test`) and the browser test suite (`tests/editor.py`) |
+| `.github/workflows/` | Pages deployment, mobile builds, editor checks (see above) |
 | `ios/`, `android/`, `capacitor.config.json`, `src/mobileShare.ts` | Mobile apps (Capacitor); share-sheet downloads |
-| `.github/workflows/mobile.yml` | Builds the Android APK and the iOS Simulator app |
 
 Built with React, Vite, TypeScript, dnd-kit, pdf.js and [Siglum](https://github.com/SiglumProject/siglum)
 (TeX Live in WebAssembly, MIT).
