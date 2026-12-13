@@ -3,8 +3,11 @@ import { fontFor, useBrowserEngineState, useLatexCompile } from './compile';
 import type { FontFlavor } from './latex';
 import { download } from './store';
 import { PdfView } from './PdfView';
+import { AtsView } from './AtsView';
+import type { Keyword } from './keywords';
+import type { ResumeDoc } from './types';
 
-export type View = 'preview' | 'pdf';
+export type View = 'preview' | 'pdf' | 'ats';
 
 interface Props {
   engine: 'browser' | 'server' | null;
@@ -15,10 +18,13 @@ interface Props {
   onView: (v: View) => void;
   previewLabel: string;
   preview: ReactNode;
+  /** Offer the ATS check view (resume tab). */
+  ats?: { doc: ResumeDoc; keywords: Keyword[] };
 }
 
 /** Right-hand pane: instant HTML preview (editable) or the real LaTeX PDF, compiled in the background. */
-export function Output({ engine, serverUrl, makeTex, fileBase, view, onView, previewLabel, preview }: Props) {
+export function Output({ engine, serverUrl, makeTex, fileBase, view: requested, onView, previewLabel, preview, ats }: Props) {
+  const view: View = requested === 'ats' && !ats ? 'pdf' : requested;
   const tex = useMemo(() => (engine ? makeTex(fontFor(engine)) : null), [engine, makeTex]);
   // What to hand to other LaTeX installs: the classic Charter metrics ship with every TeX Live.
   const copyTex = useMemo(() => tex ?? makeTex('charter'), [tex, makeTex]);
@@ -40,7 +46,7 @@ export function Output({ engine, serverUrl, makeTex, fileBase, view, onView, pre
   // Inside a Claude artifact, a .tex file can't be saved (only common types), so offer Copy instead.
   const embedded = !!(window as unknown as { claude?: unknown }).claude;
   // The in-browser engine is heavier: while the PDF isn't on screen, wait for a longer pause in typing.
-  const st = useLatexCompile(engine, serverUrl, tex, engine === 'browser' && view !== 'pdf' ? 1500 : 400);
+  const st = useLatexCompile(engine, serverUrl, tex, engine === 'browser' && view === 'preview' ? 1500 : 400);
   const browserState = useBrowserEngineState();
   const result = st.state === 'done' ? st.result : st.state === 'compiling' || st.state === 'error' ? st.last : undefined;
 
@@ -73,10 +79,20 @@ export function Output({ engine, serverUrl, makeTex, fileBase, view, onView, pre
           <button className={`seg ${view === 'pdf' ? 'seg-on' : ''}`} onClick={() => onView('pdf')}>
             PDF
           </button>
+          {ats && (
+            <button
+              className={`seg ${view === 'ats' ? 'seg-on' : ''}`}
+              onClick={() => onView('ats')}
+              title="See your resume the way an applicant tracking system reads it"
+            >
+              ATS check
+            </button>
+          )}
         </div>
         <span className={`engine-pill engine-${engine ?? 'none'}`} title={engine === 'server' ? 'Native pdflatex on the compile server' : 'TeX Live running in this browser (WebAssembly)'}>
           {engine === 'server' ? 'pdflatex · server' : engine === 'browser' ? 'pdflatex · in browser' : '…'}
         </span>
+        {view !== 'ats' && (
         <div className="zoom" role="group" aria-label="Zoom">
           <button onClick={() => setZoom((z) => stepZoom(z, -1))} disabled={zoom <= ZOOMS[0]} title="Zoom out (Ctrl + scroll)">
             −
@@ -88,6 +104,7 @@ export function Output({ engine, serverUrl, makeTex, fileBase, view, onView, pre
             +
           </button>
         </div>
+        )}
         <span className="out-status">
           {st.state === 'compiling' && <span className="spinner" />}
           {status}
@@ -133,7 +150,11 @@ export function Output({ engine, serverUrl, makeTex, fileBase, view, onView, pre
             </div>
           )}
           {result ? (
-            <PdfView data={result.pdf} zoom={zoom} />
+            view === 'ats' && ats ? (
+              <AtsView pdf={result.pdf} doc={ats.doc} keywords={ats.keywords} />
+            ) : (
+              <PdfView data={result.pdf} zoom={zoom} />
+            )
           ) : (
             st.state !== 'error' && <div className="empty">{status}</div>
           )}

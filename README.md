@@ -60,6 +60,7 @@ about 2–3 s after a first load of about 12 s (engine and fonts download once, 
 | Fit to 1 or 2 pages | **Fit to: 1 page / 2 pages**; **Manual** gives a text-size slider (50–200%) |
 | Zoom the page | **− 100% +** above the page, or Ctrl + scroll over it (50–300%). Changes only the view, not the resume |
 | Write the cover letter | **Cover letter** tab. `{{company}}`, `{{role}}`, `{{name}}` fill in; **+ Add** inserts your best-matching bullets |
+| Check it against an ATS | **ATS check** (next to Edit / PDF) reads the compiled PDF as plain text, the way applicant tracking systems do, and checks: readable text, name/email/phone/LinkedIn, standard section headings, reading order, dates on every job, one date style, joined letters or split words, length, and which job keywords made it into the text |
 | Get files | **PDF** view → **Download PDF**, or **.tex** for the LaTeX source |
 | Keep your work | It saves on every change, no export needed. The toolbar shows where (see below) |
 

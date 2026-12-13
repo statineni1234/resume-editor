@@ -399,6 +399,7 @@ export default function App() {
               serverUrl={settings.serverUrl}
               makeTex={makeResumeTex}
               fileBase={`${baseName}_Resume`}
+              ats={{ doc, keywords }}
               view={view}
               onView={setView}
               previewLabel="Edit"

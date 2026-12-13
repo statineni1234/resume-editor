@@ -326,3 +326,30 @@ button.link:hover { text-decoration: underline; }
 .splitter:hover::after, .splitter.splitter-active::after { background: var(--accent); }
 .app.resizing, .app.resizing * { cursor: col-resize !important; user-select: none !important; }
 .app.lib-hidden .left { display: none; }
+
+/* ATS check */
+.ats { display: flex; flex-direction: column; gap: 14px; width: 100%; max-width: 900px; margin: 0 auto; }
+.ats-card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+.ats-card h2 { margin: 0; font-size: 17px; }
+.ats-card h3 { margin: 0 0 8px; font-size: 14px; }
+.ats-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ats-score { color: var(--muted); font-size: 13px; }
+.ats-score b { color: var(--ink); }
+.ats-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; margin: 10px 0 14px; background: var(--line); }
+.ats-seg { display: block; }
+.ats-seg.ats-pass { background: #18a36a; }
+.ats-seg.ats-warn { background: #e0a030; }
+.ats-seg.ats-fail { background: var(--danger); }
+.ats-warn-t { color: #9a5b00 !important; }
+.ats-fail-t { color: var(--danger) !important; }
+.ats-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.ats-table th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.ats-table td { padding: 8px; border-bottom: 1px solid #eef0f3; vertical-align: top; line-height: 1.45; }
+.ats-table tr:last-child td { border-bottom: 0; }
+.ats-label { font-weight: 600; white-space: nowrap; }
+.ats-pill { display: inline-flex; gap: 4px; align-items: center; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.ats-pill.ats-pass { background: #e3f6ec; color: #0f7a4d; }
+.ats-pill.ats-warn { background: #fff4d6; color: #8a5200; }
+.ats-pill.ats-fail { background: #fde8e8; color: #a52a2a; }
+.ats-text { margin: 0; max-height: 520px; overflow: auto; white-space: pre-wrap; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #f7f8fa; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.ats-text mark { background: #fff1a8; color: inherit; border-radius: 2px; padding: 0 1px; }

@@ -93,10 +93,13 @@ export function scoreEntry(e: Entry, kws: Keyword[]): number {
 /** Which keywords the job's current page covers. */
 export function coverage(doc: ResumeDoc, job: Job, kws: Keyword[]): Set<string> {
   const byId = new Map(doc.entries.map((e) => [e.id, e]));
+  // Count the version that is actually on the page (short or long).
   const text = job.page
-    .flatMap((ps) => ps.items.map((it) => byId.get(it.entryId)))
-    .filter((e): e is Entry => !!e)
-    .map((e) => entryText(e, 'long'))
+    .flatMap((ps) => ps.items)
+    .map((it) => {
+      const e = byId.get(it.entryId);
+      return e ? entryText(e, it.variant) : '';
+    })
     .join(' ');
   return new Set(matches(text, kws).map((k) => k.term));
 }
