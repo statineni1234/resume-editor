@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { parseFitLog, type FontFlavor } from './latex';
+import { getCompile, peekCompile, putCompile } from './pdfCache';
 
 /**
  * Two ways to turn LaTeX into a PDF:
@@ -118,7 +119,6 @@ function localRuntime(folder: string) {
 }
 let browserCompiler: Promise<Siglum> | null = null;
 let browserQueue: Promise<unknown> = Promise.resolve();
-const browserCache = new Map<string, Omit<CompileOutput, 'ms' | 'cached'>>();
 
 export type BrowserEngineState = 'cold' | 'loading' | 'ready' | 'failed';
 let browserState: BrowserEngineState = 'cold';
@@ -177,14 +177,14 @@ export function warmBrowserEngine(): Promise<Siglum> {
 
 async function compileInBrowser(tex: string, signal: AbortSignal): Promise<CompileOutput> {
   const t = performance.now();
-  const hit = browserCache.get(tex);
-  if (hit) return { ...hit, ms: 0, cached: true };
   // One compile at a time; a request superseded while waiting is skipped.
   const run = browserQueue.then(async () => {
     if (signal.aborted) throw new DOMException('aborted', 'AbortError');
     const c = await warmBrowserEngine();
     if (signal.aborted) throw new DOMException('aborted', 'AbortError');
-    const r = await c.compile(tex, { engine: 'pdflatex' });
+    // Not the engine's own PDF cache: it keeps no log, so pages, size and overflow would be lost.
+    // src/pdfCache.ts keeps both.
+    const r = await c.compile(tex, { engine: 'pdflatex', useCache: false });
     if (!r.success) throw new LatexError(r.error, r.log ?? '');
     const fit = parseFitLog(r.log ?? '');
     const out = {
@@ -194,8 +194,6 @@ async function compileInBrowser(tex: string, signal: AbortSignal): Promise<Compi
       overflow: fit.overflow,
       engine: 'browser' as const,
     };
-    browserCache.set(tex, out);
-    if (browserCache.size > 24) browserCache.delete(browserCache.keys().next().value!);
     return out;
   });
   browserQueue = run.catch(() => {});
@@ -251,14 +249,36 @@ export function useLatexCompile(engine: 'browser' | 'server' | null, serverUrl: 
   const [attempt, retry] = useState(0);
   const last = useRef<CompileOutput | undefined>(undefined);
 
+  // A result compiled before (this visit) shows at once: no debounce, no "Compiling" flash.
+  const memHit = engine && tex !== null ? peekCompile(engine, tex) : undefined;
+
   useEffect(() => {
     if (!engine || tex === null) return;
     const setSt = (state: CompileState) => setCompleted({ request, state });
     const ctrl = new AbortController();
-    const timer = setTimeout(async () => {
+    if (memHit) {
+      last.current = { ...memHit, ms: 0, cached: true };
+      setSt({ state: 'done', result: last.current });
+      return () => ctrl.abort();
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const started = performance.now();
+    // Look in the device's storage right away (reopening the app), and only wait out the typing
+    // pause before a real compile.
+    void getCompile(engine, tex).then((stored) => {
+      if (ctrl.signal.aborted) return;
+      if (stored) {
+        last.current = { ...stored, ms: 0, cached: true };
+        setSt({ state: 'done', result: last.current });
+        return;
+      }
+      timer = setTimeout(compile, Math.max(0, delay - (performance.now() - started)));
+    });
+    async function compile() {
       setSt({ state: 'compiling', last: last.current });
       try {
-        const r = engine === 'server' ? await compileOnServer(serverUrl, tex, ctrl.signal) : await compileInBrowser(tex, ctrl.signal);
+        const r = engine === 'server' ? await compileOnServer(serverUrl, tex!, ctrl.signal) : await compileInBrowser(tex!, ctrl.signal);
+        void putCompile(tex!, { pdf: r.pdf, pages: r.pages, scale: r.scale, overflow: r.overflow, engine: r.engine });
         if (ctrl.signal.aborted) return;
         last.current = r;
         setSt({ state: 'done', result: last.current });
@@ -278,7 +298,7 @@ export function useLatexCompile(engine: 'browser' | 'server' | null, serverUrl: 
           last: last.current,
         });
       }
-    }, delay);
+    }
     return () => {
       clearTimeout(timer);
       ctrl.abort();
@@ -287,6 +307,9 @@ export function useLatexCompile(engine: 'browser' | 'server' | null, serverUrl: 
 
   // Invalidate synchronously, including the debounce interval before the effect runs.
   const state: CompileState = completed?.request === request
-    ? completed.state : { state: 'compiling', last: last.current };
+    ? completed.state
+    : memHit
+      ? { state: 'done', result: { ...memHit, ms: 0, cached: true } }
+      : { state: 'compiling', last: last.current };
   return { state, retry: () => retry(n => n + 1) };
 }

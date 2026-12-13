@@ -59,8 +59,9 @@ export function Output({ engine, serverUrl, makeTex, fileBase, view, onView, con
   }, [setZoom]);
   // Inside a Claude artifact, a .tex file can't be saved (only common types), so offer Copy instead.
   const embedded = !!(window as unknown as { claude?: unknown }).claude;
-  // The in-browser engine is heavier: while the PDF isn't on screen, wait for a longer pause in typing.
-  const { state: st, retry } = useLatexCompile(engine, serverUrl, tex, engine === 'browser' && view !== 'pdf' ? 1500 : 400);
+  // In PDF view changes come from buttons and drags, not typing: compile almost at once. While editing,
+  // wait for a pause in typing (longer for the heavier in-browser engine).
+  const { state: st, retry } = useLatexCompile(engine, serverUrl, tex, view === 'pdf' ? 150 : engine === 'browser' ? 1500 : 400);
   const browserState = useBrowserEngineState();
   const result = st.state === 'done' ? st.result : st.state === 'compiling' || st.state === 'error' ? st.last : undefined;
 
