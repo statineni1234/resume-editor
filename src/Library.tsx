@@ -1,4 +1,6 @@
 import { ChevronDown, ChevronRight, CircleUserRound, GripVertical, Pin, Search, Trash2 } from 'lucide-react';
+import { dateField, sortNewestFirst } from './dates';
+import { DateRangeInput } from './DateRangeInput';
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import type { DragData } from './App';
@@ -217,7 +219,8 @@ function LibrarySection(props: {
 }) {
   const { section, doc, update, placed, selectedEntryId, onSelectEntry, scores, onToggleFold } = props;
   const maxScore = scores ? Math.max(0.0001, ...scores.values()) : 1;
-  const entries = doc.entries.filter((e) => e.sectionId === section.id);
+  // Newest first (ongoing roles on top), for sections with dates.
+  const entries = sortNewestFirst(doc.entries.filter((e) => e.sectionId === section.id), section.kind);
   const visible = entries.filter(e => entryText(e).toLowerCase().includes(props.query));
   const job = activeJob(doc);
   const onPage = job.page.some((p) => p.sectionId === section.id);
@@ -446,6 +449,7 @@ function EntryEditor({ entry, kind, update, job, uses }: { job: ResumeDoc["jobs"
     ['rightBottom', labels[3]],
   ];
   const bulletLabel = kind === 'skills' ? 'Skills' : 'Bullets';
+  const dates = dateField(kind);
 
   return (
     <form
@@ -464,7 +468,7 @@ function EntryEditor({ entry, kind, update, job, uses }: { job: ResumeDoc["jobs"
         })}>Use shared wording</button>}
       <div className="grid2">
         {fields
-          .filter(([, label]) => label)
+          .filter(([key, label]) => label && key !== dates)
           .map(([key, label]) => (
             <label className="field" key={key}>
               <span>{label}</span>
@@ -472,6 +476,14 @@ function EntryEditor({ entry, kind, update, job, uses }: { job: ResumeDoc["jobs"
             </label>
           ))}
       </div>
+      {dates && (
+        <DateRangeInput
+          key={entry.id}
+          label={kind === 'education' ? 'Dates (or just the graduation date)' : 'Dates'}
+          value={shown[dates]}
+          onChange={(text) => set({ [dates]: text })}
+        />
+      )}
       <label className="field">
         <span>
           <span className="chip chip-short">short</span> {bulletLabel} — one per line

@@ -169,9 +169,9 @@ export function useResumeDoc() {
 
 export function newEntry(section: Section): Entry {
   const blank: Record<SectionKind, Partial<Entry>> = {
-    experience: { title: 'New Company', subtitle: 'Role', rightTop: 'City, ST', rightBottom: 'Start – End' },
-    projects: { title: 'New Project', rightTop: 'Tools', rightBottom: 'Start – End' },
-    education: { title: 'New School', subtitle: 'Degree', rightTop: 'Start – End' },
+    experience: { title: 'New Company', subtitle: 'Role', rightTop: 'City, ST', rightBottom: '' },
+    projects: { title: 'New Project', rightTop: 'Tools', rightBottom: '' },
+    education: { title: 'New School', subtitle: 'Degree', rightTop: '' },
     skills: { title: 'New Category', shortBullets: ['Skill A, Skill B'], longBullets: ['Skill A, Skill B, Skill C'] },
     custom: { title: 'New Item' },
   };

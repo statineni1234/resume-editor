@@ -188,7 +188,7 @@ details.card[open] > summary::after { transform: rotate(225deg); }
 }
 
 /* ---------- canvas / page ---------- */
-.canvas-wrap { grid-area: canvas; container: canvas / inline-size; overflow: auto; display: flex; flex-direction: column; min-width: 0; }
+.canvas-wrap { grid-area: canvas; container: canvas / inline-size; overflow: auto; display: flex; flex-direction: column; min-width: 0;  scrollbar-gutter: stable; }
 .canvas-inner { padding: 24px; }
 .sheet {
   position: relative; margin: 0 auto; background: #fff;
@@ -518,3 +518,19 @@ button.link:hover { text-decoration: underline; }
 .ats-pill.ats-fail { background: #fde8e8; color: #a52a2a; }
 .ats-text { margin: 0; max-height: 520px; overflow: auto; white-space: pre-wrap; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: #f7f8fa; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
 .ats-text mark { background: #fff1a8; color: inherit; border-radius: 2px; padding: 0 1px; }
+
+/* date range picker: start and end month/year, or Present */
+fieldset.date-range { border: 0; padding: 0; margin: 10px 0 0; min-width: 0; }
+.date-range legend, .date-range > label { padding: 0; margin-bottom: 5px; font-size: 12px; color: var(--muted); }
+.date-grid { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px 10px; }
+.month-year, .date-present { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.date-caption { font-size: 11px; color: var(--muted); }
+.month-year-selects { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+.month-year-selects select { width: 100%; min-width: 0; }
+.date-present-value { display: flex; align-items: center; height: 34px; padding: 0 12px; border-radius: 8px; background: var(--long-bg); color: var(--long); font-weight: 600; font-size: 13px; }
+.present-toggle { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--ink); cursor: pointer; user-select: none; }
+.present-toggle input { margin: 0; accent-color: var(--accent); }
+.present-toggle.on { border-color: var(--accent); background: var(--long-bg); color: var(--long); }
+.date-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 4px; font-size: 12px; }
+.date-foot .hint { margin: 0; }
+.date-range .row { display: flex; gap: 8px; align-items: center; }

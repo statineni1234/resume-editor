@@ -61,6 +61,7 @@ about 2–3 s after a first load of about 12 s (engine and fonts download once, 
 | Zoom the page | **Fit** follows the available width. Use **− / +** or Ctrl + scroll for manual zoom |
 | Write the cover letter | **Cover letter** tab. `{{company}}`, `{{role}}`, `{{name}}` fill in; **+ Add** inserts your best-matching bullets |
 | Check it against an ATS | **ATS check** (next to Edit / PDF) reads the compiled PDF as plain text, the way applicant tracking systems do, and checks: readable text, name/email/phone/LinkedIn, standard section headings, reading order, dates on every job, one date style, joined letters or split words, length, and which job keywords made it into the text |
+| Enter dates | Pick a start and end **month and year** from drop-downs, or tick **Present**. Old typed dates are read automatically; **Type instead** allows free text. Library sections list the newest entries first. |
 | Get files | **Download PDF** waits for the current version to compile. The adjacent menu contains the LaTeX source |
 | Keep your work | The toolbar shows the save destination, pending writes and conflicts |
 
