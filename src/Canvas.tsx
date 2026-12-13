@@ -99,6 +99,7 @@ export function Canvas(props: Props) {
             contentRef.current = node;
             setNodeRef(node);
           }}
+          data-font={doc.font ?? 'charter'}
           className={`resume ${isPageDrag ? 'resume-drop' : ''} ${isOver ? 'resume-over' : ''}`}
           style={{ '--s': scale } as CSSProperties}
         >

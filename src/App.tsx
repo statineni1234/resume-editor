@@ -32,7 +32,7 @@ import { useDiskSync } from './persist';
 import { DiskButton } from './DiskButton';
 import { preferences, exportJson, importJson, slug, uid, useResumeDoc } from './store';
 import { defaultLetter, sampleDoc } from './sample';
-import { BASE_JOB_ID, activeJob, forJob, jobLabel, type FitMode, type Job, type ResumeDoc, type Variant } from './types';
+import { BASE_JOB_ID, DEFAULT_FONT, FONTS, activeJob, forJob, jobLabel, type FitMode, type ResumeFont, type Job, type ResumeDoc, type Variant } from './types';
 
 type Tab = 'resume' | 'letter';
 
@@ -184,12 +184,28 @@ export default function App() {
 
   const makeResumeTex = useCallback(
     (font: FontFlavor) =>
-      resumeTex(doc, job, { font, pages: job.fit === 'off' ? null : job.fit, scale: job.density, min: 0.72, max: 1.12 }),
+      resumeTex(doc, job, { font, face: doc.font, pages: job.fit === 'off' ? null : job.fit, scale: job.density, min: 0.72, max: 1.12 }),
     [doc, job],
   );
   const makeLetterTex = useCallback(
-    (font: FontFlavor) => letterTex(doc, job, { font, pages: 1, scale: 1, min: 0.85, max: 1 }),
+    (font: FontFlavor) => letterTex(doc, job, { font, face: doc.font, pages: 1, scale: 1, min: 0.85, max: 1 }),
     [doc, job],
+  );
+  const fontPicker = (
+    <label className="toolbar-group font-picker" title="Typeface for the resume and cover letter">
+      <span className="toolbar-label">Font</span>
+      <select
+        aria-label="Font"
+        value={doc.font ?? DEFAULT_FONT}
+        onChange={(ev) => update((d) => void (d.font = ev.target.value as ResumeFont))}
+      >
+        {FONTS.map((f) => (
+          <option key={f.id} value={f.id} title={f.hint}>
+            {f.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
   const baseName = slug([doc.header.name, job.id === BASE_JOB_ID ? '' : [job.company, job.role].filter(Boolean).join(' ')].filter(Boolean).join(' '));
 
@@ -434,6 +450,8 @@ export default function App() {
               view={view}
               onView={setView}
               controls={
+                <>
+                {fontPicker}
                 <div className="toolbar-group fit-options" role="group" aria-label="Fit to pages">
                   <span className="toolbar-label">Fit to</span>
                   {fitOptions.map((f) => (
@@ -461,6 +479,7 @@ export default function App() {
                     </label>
                   )}
                 </div>
+                </>
               }
               previewLabel="Edit"
               preview={
@@ -486,6 +505,7 @@ export default function App() {
               serverUrl={settings.serverUrl}
               makeTex={makeLetterTex}
               fileBase={`${baseName}_Cover_Letter`}
+              controls={fontPicker}
               view={view}
               onView={setView}
               previewLabel="Preview"

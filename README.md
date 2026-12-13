@@ -57,6 +57,7 @@ about 2–3 s after a first load of about 12 s (engine and fonts download once, 
 | Undo / redo | **Ctrl+Z** / **Ctrl+Shift+Z** (Cmd on a Mac), or **↶ ↷** in the toolbar. A burst of typing undoes as one step |
 | Switch an entry's version | Hover it on the page and click its **short/long** chip |
 | Reorder or remove | Drag; drag back onto the library to remove, or click **×** |
+| Change the font | **Font** in the toolbar: Charter (default), Palatino, Helvetica or Lato. It applies to the resume and cover letter of every job |
 | Fit to 1 or 2 pages | **Fit to: 1 page / 2 pages**; **Manual** gives a text-size slider (50–200%) |
 | Zoom the page | **Fit** follows the available width. Use **− / +** or Ctrl + scroll for manual zoom |
 | Write the cover letter | **Cover letter** tab. `{{company}}`, `{{role}}`, `{{name}}` fill in; **+ Add** inserts your best-matching bullets |
@@ -119,7 +120,9 @@ Restart the Node server when upgrading. Saves require the revision from the late
 
 ## Regression checks
 
-Run `npm test` for server storage checks and `npm run build` for the production app. With Python Playwright, Chromium, native pdfLaTeX and Poppler’s `pdftotext` installed, run `python3 tests/editor.py -v`. The suite starts a temporary server and uses isolated data for each test. The Editor checks workflow runs these checks on pull requests.
+Fonts for a local `pdflatex`: Charter ships with TeX Live's recommended fonts; Palatino and Helvetica need TeX Gyre (Debian/Ubuntu: `tex-gyre`); Lato needs the `lato` package (Debian/Ubuntu: `texlive-fonts-extra`; MacTeX and full TeX Live include all four). The in-browser engine downloads any of them on first use.
+
+Run `npm test` for server storage checks and `npm run build` for the production app. With Python Playwright, Chromium, native pdfLaTeX and Poppler’s `pdftotext` and `pdffonts` installed, run `python3 tests/editor.py -v`. The suite starts a temporary server and uses isolated data for each test. The Editor checks workflow runs these checks on pull requests.
 
 ## Compile server security
 

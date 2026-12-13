@@ -1,4 +1,4 @@
-import type { Entry, Header, Job, ResumeDoc, Section } from './types';
+import { DEFAULT_FONT, type Entry, type Header, type Job, type ResumeDoc, type ResumeFont, type Section } from './types';
 
 /**
  * Everything above this line never changes between compiles, so a compiler can precompile it
@@ -16,7 +16,7 @@ export const STATIC_MARKER = '% ==== END STATIC PREAMBLE ====';
 const STATIC_PREAMBLE = String.raw`\documentclass[letterpaper]{article}
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
-\usepackage{FONTPKG}
+FONTPKG
 \usepackage[letterpaper,margin=0.5in]{geometry}
 \usepackage{enumitem}
 \usepackage{tabularx}
@@ -64,8 +64,20 @@ const STATIC_PREAMBLE = String.raw`\documentclass[letterpaper]{article}
  */
 export type FontFlavor = 'charter' | 'xcharter';
 
+/** Preamble lines that load each typeface (all are pdflatex Type 1 fonts). */
+function fontPreamble(face: ResumeFont, flavor: FontFlavor | undefined): string {
+  switch (face) {
+    case 'pagella': return String.raw`\usepackage{tgpagella}`;
+    case 'heros': return String.raw`\usepackage{tgheros}\renewcommand*\familydefault{\sfdefault}`;
+    case 'lato': return String.raw`\usepackage[default]{lato}`;
+    default: return flavor === 'charter' ? String.raw`\usepackage{charter}` : String.raw`\usepackage{XCharter}`;
+  }
+}
+
 export interface FitOptions {
   font?: FontFlavor;
+  /** Typeface; Charter when absent. */
+  face?: ResumeFont;
   /** Target page count, or null for a fixed size. */
   pages: number | null;
   /** Fixed size (when pages is null), 1 = 10.5pt body text. */
@@ -81,7 +93,7 @@ function documentTex(content: string, fit: FitOptions, setup = ''): string {
   const sizing = fit.pages
     ? `\\rfit{${fit.pages}}{${fit.min}}{${fit.max}}{${slack}}`
     : `\\def\\rscale{${fit.scale.toFixed(4)}}\\typeout{RFIT-SCALE=\\rscale}`;
-  const preamble = STATIC_PREAMBLE.replace('FONTPKG', fit.font === 'charter' ? 'charter' : 'XCharter');
+  const preamble = STATIC_PREAMBLE.replace('FONTPKG', () => fontPreamble(fit.face ?? DEFAULT_FONT, fit.font));
   return `${preamble}${STATIC_MARKER}
 \\begin{document}
 ${setup}\\long\\def\\rcontent{%

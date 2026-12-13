@@ -1,4 +1,4 @@
-import { KIND_LABELS, BASE_JOB_ID, STAGES, type ResumeDoc, type Entry } from './types';
+import { KIND_LABELS, BASE_JOB_ID, STAGES, FONTS, type ResumeDoc, type Entry } from './types';
 
 function check(ok: unknown): asserts ok {
   if (!ok) throw new Error('Incomplete or inconsistent resume. Check jobs, sections and entries.');
@@ -16,6 +16,7 @@ export function validate(doc: ResumeDoc) {
   check(doc && doc.header && Array.isArray(doc.jobs) && Array.isArray(doc.sections) && Array.isArray(doc.entries));
   strings(doc.header.name, doc.activeJobId);
   list(doc.header.contacts);
+  if (doc.font !== undefined) check(FONTS.some(f => f.id === doc.font));
   for (const group of [doc.sections, doc.entries, doc.jobs]) {
     check(group.every(x => x && typeof x.id === 'string' && x.id));
     check(new Set(group.map(x => x.id)).size === group.length);

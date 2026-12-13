@@ -216,6 +216,11 @@ details.card[open] > summary::after { transform: rotate(225deg); }
   line-height: 1.28;
   color: #111;
 }
+/* The preview approximates the PDF's typeface with installed or bundled web fonts. */
+.resume[data-font='pagella'] { font-family: 'TeX Gyre Pagella', 'Palatino Linotype', 'Book Antiqua', Palatino, 'URW Palladio L', serif; }
+.resume[data-font='heros'] { font-family: 'TeX Gyre Heros', Helvetica, 'Helvetica Neue', Arial, 'Liberation Sans', sans-serif; }
+.resume[data-font='lato'] { font-family: Lato, 'Segoe UI', Roboto, sans-serif; }
+.font-picker select { width: auto; }
 .r-header { text-align: center; margin-bottom: calc(8pt * var(--gap)); }
 .r-header h1 { margin: 0; font-size: 2.1em; font-weight: 700; letter-spacing: 0.01em; }
 .r-contacts { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 0.5em; margin-top: 0.2em; font-size: 0.95em; }

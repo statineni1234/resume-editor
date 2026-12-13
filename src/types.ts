@@ -79,8 +79,20 @@ export interface Job {
   letter: Letter;
 }
 
+/** Typefaces offered for the resume and cover letter; every one compiles on both engines. */
+export const FONTS = [
+  { id: 'charter', label: 'Charter', hint: 'Classic serif, very readable small' },
+  { id: 'pagella', label: 'Palatino', hint: 'Warm, traditional serif' },
+  { id: 'heros', label: 'Helvetica', hint: 'Neutral, corporate sans-serif' },
+  { id: 'lato', label: 'Lato', hint: 'Modern, friendly sans-serif' },
+] as const;
+export type ResumeFont = typeof FONTS[number]['id'];
+export const DEFAULT_FONT: ResumeFont = 'charter';
+
 export interface ResumeDoc {
   version: 2;
+  /** Typeface for the resume and cover letter (Charter when absent). */
+  font?: ResumeFont;
   header: Header;
   sections: Section[];
   entries: Entry[];

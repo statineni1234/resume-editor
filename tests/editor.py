@@ -10,6 +10,13 @@ import zipfile
 from playwright.sync_api import expect, sync_playwright
 
 
+def pdf_fonts(data):
+    with tempfile.NamedTemporaryFile(suffix=".pdf") as f:
+        f.write(data)
+        f.flush()
+        return subprocess.check_output(["pdffonts", f.name]).decode()
+
+
 def pdf_text(data):
     return subprocess.check_output(["pdftotext", "-", "-"], input=data).decode().lower()
 
@@ -215,6 +222,27 @@ class Editor(unittest.TestCase):
         self.button("+ New job").click()
         p.wait_for_timeout(850)
         self.assertEqual(writes, [])
+
+    def test_font_picker(self):
+        self.page.goto(self.url)
+        p = self.page
+        font = p.get_by_label("Font", exact=True)
+        expect(font).to_have_value("charter")
+        # Lato's LaTeX package is only in the large texlive-fonts-extra; the browser engine always has it.
+        names = {"charter": "Charter", "pagella": "TeXGyrePagella", "heros": "TeXGyreHeros", "lato": "Lato"}
+        if not shutil.which("kpsewhich") or not subprocess.run(["kpsewhich", "lato.sty"], capture_output=True).stdout:
+            del names["lato"]
+        download = self.button("Download PDF")
+        for value, embedded in names.items():
+            font.select_option(value)
+            expect(p.locator(".sheet .resume")).to_have_attribute("data-font", value)
+            expect(download).to_be_enabled(timeout=20000)
+            with p.expect_download() as event:
+                download.click()
+            self.assertIn(embedded, pdf_fonts(event.value.path().read_bytes()), value)
+        p.get_by_role("tab", name="Cover letter").click()
+        expect(p.get_by_label("Font", exact=True)).to_have_value(list(names)[-1])
+        expect(p.locator(".letter")).to_have_attribute("data-font", list(names)[-1])
 
 
 if __name__ == "__main__":

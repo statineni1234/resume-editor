@@ -78,7 +78,7 @@ export function LetterPreview({ doc }: { doc: ResumeDoc }) {
   const fill = (s: string) => fillPlaceholders(s, doc, job);
   return (
     <div className="sheet letter-sheet" style={{ width: '8.5in', minHeight: '11in', padding: '1in' }}>
-      <div className="resume letter" style={{ ['--s' as string]: 1.05 }}>
+      <div className="resume letter" data-font={doc.font ?? 'charter'} style={{ ['--s' as string]: 1.05 }}>
         <header className="r-header">
           <h1>{doc.header.name}</h1>
           <div className="r-contacts">

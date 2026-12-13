@@ -27,7 +27,7 @@ files=(runtime.json xzwasm.js wasm/busytex.js wasm/busytex.wasm
 for b in core dvips extra-maps fmt-pdflatex fonts-cm fonts-lm-tfm fonts-lm-type1 fonts-misc graphics hyperref l3 tex-generic tex-latex-misc utils; do
   files+=("bundles/$b.data.gz")
 done
-for p in enumitem fontaxes microtype pdfcolmk xcharter xcolor xkeyval xstring; do files+=("api/texlive/$p"); done
+for p in enumitem fontaxes lato microtype mweights pdfcolmk tex-gyre xcharter xcolor xkeyval xstring; do files+=("api/texlive/$p"); done
 for f in "${files[@]}"; do
   [ -s "$CACHE/$f" ] || curl -sfL --retry 3 -o "$CACHE/$f" "$SRC/$f"
   cp "$CACHE/$f" "$f"
