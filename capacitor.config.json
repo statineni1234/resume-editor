@@ -1,0 +1,7 @@
+{
+  "appId": "io.github.statineni1234.resumeeditor",
+  "appName": "Resume Playground",
+  "webDir": "dist-mobile",
+  "android": { "adjustMarginsForEdgeToEdge": "auto" },
+  "ios": { "contentInset": "always" }
+}

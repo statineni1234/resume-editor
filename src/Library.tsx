@@ -1,13 +1,17 @@
+import { ChevronDown, ChevronRight, CircleUserRound, GripVertical, Pin, Search, Trash2 } from 'lucide-react';
 import { createContext, useContext, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import type { DragData } from './App';
-import { newEntry, uid, type Mutator } from './store';
+import { deleteEntries, move, removePlacement, setVariant } from './placement';
+import { entryText } from './keywords';
+import { preferences, newEntry, uid, type Mutator, type Update } from './store';
 import { ask } from './dialog';
-import { FIELD_LABELS, KIND_LABELS, activeJob, type Entry, type ResumeDoc, type Section, type SectionKind, type Variant } from './types';
+import { BASE_JOB_ID, FIELD_LABELS, KIND_LABELS, activeJob, type Entry, type ResumeDoc, type Section, type SectionKind, type Variant } from './types';
 
 interface Props {
+  onDraftCount: (count: number) => void;
   doc: ResumeDoc;
-  update: (fn: Mutator) => void;
+  update: Update;
   selectedEntryId: string | null;
   onSelectEntry: (id: string | null) => void;
   dragging: DragData | null;
@@ -24,8 +28,22 @@ const Drafts = createContext<{
 
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-export function Library({ doc, update, selectedEntryId, onSelectEntry, dragging, scores }: Props) {
+export function Library({ doc, onDraftCount, update, selectedEntryId, onSelectEntry, dragging, scores }: Props) {
   const [drafts, setDrafts] = useState<Record<string, EntryDraft>>({});
+  const [query, setQuery] = useState('');
+  const [headerDirty, setHeaderDirty] = useState(false);
+  const job = activeJob(doc);
+  const key = (id: string) => JSON.stringify([job.id, id]);
+  const activeDrafts = Object.fromEntries(doc.entries.filter(e => drafts[key(e.id)]).map(e => [e.id, drafts[key(e.id)]]));
+  // Keep drafts for undo, but do not count entries that are no longer in the document.
+  const count = Object.keys(drafts).filter(k => {
+    const [jobId, entryId] = JSON.parse(k);
+    return doc.jobs.some(j => j.id === jobId) && doc.entries.some(e => e.id === entryId);
+  }).length + Number(headerDirty);
+  useEffect(() => onDraftCount(count), [count, onDraftCount]);
+  useEffect(() => {
+    if (selectedEntryId) setQuery('');
+  }, [selectedEntryId]);
   const [folded, setFolded] = useFolded();
   const toggleFold = (id: string) =>
     setFolded((f) => {
@@ -36,8 +54,8 @@ export function Library({ doc, update, selectedEntryId, onSelectEntry, dragging,
   const setDraft = (id: string, d: EntryDraft | null) =>
     setDrafts((all) => {
       const next = { ...all };
-      if (d && Object.keys(d).length) next[id] = d;
-      else delete next[id];
+      if (d && Object.keys(d).length) next[key(id)] = d;
+      else delete next[key(id)];
       return next;
     });
   const { setNodeRef, isOver } = useDroppable({ id: 'library', data: { type: 'library' } satisfies DragData });
@@ -45,22 +63,17 @@ export function Library({ doc, update, selectedEntryId, onSelectEntry, dragging,
   const [newKind, setNewKind] = useState<SectionKind>('experience');
   const [newTitle, setNewTitle] = useState('');
 
-  const job = activeJob(doc);
   const placed = new Map<string, Variant>();
   for (const ps of job.page) for (const it of ps.items) placed.set(it.entryId, it.variant);
 
   return (
-    <Drafts.Provider value={{ drafts, setDraft }}>
+    <Drafts.Provider value={{ drafts: activeDrafts, setDraft }}>
     <div ref={setNodeRef} className={`library no-print ${removing ? 'library-remove' : ''} ${isOver ? 'library-over' : ''}`}>
       {removing && <div className="remove-hint">Drop here to remove from page</div>}
 
-      <HeaderEditor doc={doc} update={update} />
-
-      <p className="hint">
-        Drag a <b>section</b> or an entry's <span className="chip chip-short">short</span> /{' '}
-        <span className="chip chip-long">long</span> version onto the page.
-      </p>
+      <HeaderEditor doc={doc} update={update} onDirty={setHeaderDirty} />
       <div className="fold-all">
+        <h2>Library</h2>
         <button className="link" onClick={() => setFolded(new Set(doc.sections.map((x) => x.id)))}>
           Fold all
         </button>
@@ -69,10 +82,23 @@ export function Library({ doc, update, selectedEntryId, onSelectEntry, dragging,
         </button>
       </div>
 
+      <label className="library-search">
+        <Search />
+        <input type="search" placeholder="Search entries, skills and bullets" aria-label="Search library"
+          value={query} onChange={e => setQuery(e.target.value)} />
+      </label>
+      <p className="hint">Choose Short or Long to add or update an entry.</p>
+      {query.trim() && !doc.entries.some(e => entryText(e).toLowerCase().includes(query.trim().toLowerCase())) && (
+        <div className="empty">No matching entries. <button className="link" onClick={() => setQuery('')}>Clear search</button></div>
+      )}
+
+      {query && !doc.entries.some(e => entryText(e).toLowerCase().includes(query.trim().toLowerCase())) &&
+        <p className="hint">No entries match your search.</p>}
       {doc.sections.map((s) => (
         <LibrarySection
           key={s.id}
           section={s}
+          query={query.trim().toLowerCase()}
           doc={doc}
           update={update}
           placed={placed}
@@ -112,11 +138,12 @@ export function Library({ doc, update, selectedEntryId, onSelectEntry, dragging,
 }
 
 /** Name & contact: edits are a draft until Save. */
-function HeaderEditor({ doc, update }: { doc: ResumeDoc; update: (fn: Mutator) => void }) {
+function HeaderEditor({ doc, update, onDirty }: { onDirty: (dirty: boolean) => void; doc: ResumeDoc; update: (fn: Mutator) => void }) {
   const [draft, setDraft] = useState<{ name: string; contacts: string } | null>(null);
   const saved = { name: doc.header.name, contacts: doc.header.contacts.join('\n') };
   const shown = draft ?? saved;
   const dirty = !!draft && !sameValue(draft, saved);
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const edit = (patch: Partial<typeof saved>) => setDraft({ ...shown, ...patch });
   const save = () => {
     if (!draft) return;
@@ -130,7 +157,7 @@ function HeaderEditor({ doc, update }: { doc: ResumeDoc; update: (fn: Mutator) =
   return (
     <details className="card header-editor">
       <summary>
-        Name &amp; contact {dirty && <span className="unsaved">unsaved</span>}
+        <CircleUserRound /> Name &amp; contact {dirty && <span className="unsaved">unsaved</span>}
       </summary>
       <form
         data-native-undo
@@ -177,9 +204,10 @@ function SaveBar({ dirty, onCancel }: { dirty: boolean; onCancel: () => void }) 
 }
 
 function LibrarySection(props: {
+  query: string;
   section: Section;
   doc: ResumeDoc;
-  update: (fn: Mutator) => void;
+  update: Update;
   placed: Map<string, Variant>;
   selectedEntryId: string | null;
   onSelectEntry: (id: string | null) => void;
@@ -190,15 +218,17 @@ function LibrarySection(props: {
   const { section, doc, update, placed, selectedEntryId, onSelectEntry, scores, onToggleFold } = props;
   const maxScore = scores ? Math.max(0.0001, ...scores.values()) : 1;
   const entries = doc.entries.filter((e) => e.sectionId === section.id);
+  const visible = entries.filter(e => entryText(e).toLowerCase().includes(props.query));
   const job = activeJob(doc);
   const onPage = job.page.some((p) => p.sectionId === section.id);
   // A section opens by itself when one of its entries is being edited (e.g. clicked on the page).
-  const folded = props.folded && !entries.some((e) => e.id === selectedEntryId);
+  const folded = !props.query && props.folded && !entries.some((e) => e.id === selectedEntryId);
   const { setNodeRef, attributes, listeners, isDragging } = useDraggable({
     id: `libsec|${section.id}`,
     data: { type: 'lib-section', sectionId: section.id } satisfies DragData,
   });
 
+  if (props.query && !visible.length) return null;
   return (
     <section className={`card lib-section ${folded ? 'lib-section-folded' : ''}`}>
       <div className="lib-section-head">
@@ -209,32 +239,34 @@ function LibrarySection(props: {
           title={folded ? 'Expand section' : 'Fold section'}
           aria-label={folded ? `Expand ${section.title}` : `Fold ${section.title}`}
         >
-          {folded ? '▸' : '▾'}
+          {folded ? <ChevronRight /> : <ChevronDown />}
         </button>
         <div ref={setNodeRef} {...attributes} {...listeners} className={`section-handle ${isDragging ? 'dragging' : ''}`} title="Drag section onto the page">
-          ⠿
+          <GripVertical />
         </div>
         <input
           className="section-title-input"
+          aria-label="Section title"
           value={section.title}
           onChange={(e) =>
             update((d) => {
               const s = d.sections.find((x) => x.id === section.id);
               if (s) s.title = e.target.value;
-            })
+            }, `section:${section.id}`)
           }
         />
-        <span className="kind">{folded ? `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}` : KIND_LABELS[section.kind]}</span>
+        <span className="kind" title={KIND_LABELS[section.kind]}>{visible.length}</span>
         {onPage && <span className="on-page-dot" title="On the page" />}
       </div>
 
       {!folded && (
       <>
       <ul className="entry-list">
-        {entries.map((e) => (
+        {visible.map((e) => (
           <LibraryEntry
             key={e.id}
             entry={e}
+            doc={doc}
             kind={section.kind}
             placedAs={placed.get(e.id)}
             match={scores ? (scores.get(e.id) ?? 0) / maxScore : null}
@@ -265,7 +297,7 @@ function LibrarySection(props: {
                 activeJob(d).page.push(ps);
               }
               const target = ps;
-              for (const en of d.entries.filter((x) => x.sectionId === section.id)) {
+              for (const en of visible) {
                 if (!activeJob(d).page.some((p) => p.items.some((i) => i.entryId === en.id))) {
                   target.items.push({ id: uid('pi'), entryId: en.id, variant: 'long' });
                 }
@@ -273,20 +305,22 @@ function LibrarySection(props: {
             })
           }
         >
-          Add all
+          {props.query ? `Add all ${visible.length} matches` : 'Add all'}
         </button>
         <button
           className="danger"
+          aria-label={`Delete ${section.title} section`}
+          title="Delete section everywhere"
           onClick={async () => {
-            if (!(await ask(`Delete "${section.title}" and its ${entries.length} entries?`))) return;
+            if (!(await ask(`Delete "${section.title}" and its ${entries.length} entries across all resumes?`))) return;
             update((d) => {
               d.sections = d.sections.filter((s) => s.id !== section.id);
-              d.entries = d.entries.filter((x) => x.sectionId !== section.id);
+              deleteEntries(d, entries.map(e => e.id));
               for (const j of d.jobs) j.page = j.page.filter((p) => p.sectionId !== section.id);
             });
           }}
         >
-          Delete
+          <Trash2 />
         </button>
       </div>
       </>
@@ -295,7 +329,7 @@ function LibrarySection(props: {
   );
 }
 
-function VariantChip({ entry, variant, count }: { entry: Entry; variant: Variant; count: number | null }) {
+function VariantChip({ entry, variant, count, update, placedAs }: { placedAs?: Variant; update: Props["update"]; entry: Entry; variant: Variant; count: number | null }) {
   const { setNodeRef, attributes, listeners, isDragging } = useDraggable({
     id: `lib|${entry.id}|${variant}`,
     data: { type: 'lib-entry', entryId: entry.id, variant } satisfies DragData,
@@ -306,14 +340,17 @@ function VariantChip({ entry, variant, count }: { entry: Entry; variant: Variant
       {...attributes}
       {...listeners}
       className={`chip chip-${variant} chip-drag ${isDragging ? 'dragging' : ''}`}
-      title={`Drag the ${variant} version onto the page`}
+      aria-pressed={placedAs === variant}
+      onClick={() => update(d => setVariant(d, entry.id, variant))}
+      title={`Use the ${variant} version on this resume`}
     >
-      ⠿ {count === null ? 'drag' : `${variant} · ${count}`}
+      {count === null ? (placedAs ? 'On page' : 'Add') : <>{variant} <span>{count}</span></>}
     </button>
   );
 }
 
 function LibraryEntry(props: {
+  doc: ResumeDoc;
   entry: Entry;
   kind: SectionKind;
   placedAs: Variant | undefined;
@@ -323,7 +360,10 @@ function LibraryEntry(props: {
   onSelect: () => void;
   update: (fn: Mutator) => void;
 }) {
-  const { entry, kind, placedAs, match, selected, onSelect, update } = props;
+  const { entry, kind, placedAs, match, selected, onSelect, update, doc } = props;
+  const job = activeJob(doc);
+  const pinned = job.pins?.includes(entry.id);
+  const uses = doc.jobs.filter(j => j.page.some(ps => ps.items.some(i => i.entryId === entry.id))).length;
   const ref = useRef<HTMLLIElement>(null);
   useEffect(() => {
     if (selected) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -334,7 +374,7 @@ function LibraryEntry(props: {
   return (
     <li ref={ref} className={`entry ${selected ? 'entry-selected' : ''}`}>
       <div className="entry-row">
-        <button className="entry-name" onClick={onSelect} title="Edit">
+        <button className="entry-name" onClick={onSelect} aria-expanded={selected} title={`Edit ${entry.title || 'Untitled'}`}>
           <span className="entry-title">{entry.title || 'Untitled'}</span>
           {entry.subtitle && <span className="entry-sub">{entry.subtitle}</span>}
           {hasDraft && <span className="unsaved">unsaved</span>}
@@ -348,25 +388,34 @@ function LibraryEntry(props: {
             <span />
           </span>
         )}
-        {placedAs && <span className={`placed placed-${placedAs}`} title={`On the page (${placedAs})`}>●</span>}
+        {placedAs && <button className="link pin" aria-label={pinned ? 'Unpin' : 'Pin'} aria-pressed={!!pinned} title="Keep this version during auto-tailoring"
+          onClick={() => update(d => {
+            const j = activeJob(d);
+            j.pins = pinned ? j.pins?.filter(id => id !== entry.id) : [...(j.pins ?? []), entry.id];
+          })}>
+          <Pin fill={pinned ? 'currentColor' : 'none'} />
+        </button>}
         <div className="chips">
           {hasBullets ? (
             <>
-              <VariantChip entry={entry} variant="short" count={entry.shortBullets.length} />
-              <VariantChip entry={entry} variant="long" count={entry.longBullets.length} />
+              <VariantChip placedAs={placedAs} update={update} entry={entry} variant="short" count={entry.shortBullets.length} />
+              <VariantChip placedAs={placedAs} update={update} entry={entry} variant="long" count={entry.longBullets.length} />
             </>
           ) : (
-            <VariantChip entry={entry} variant="long" count={null} />
+            <VariantChip placedAs={placedAs} update={update} entry={entry} variant="long" count={null} />
           )}
         </div>
       </div>
-      {selected && <EntryEditor entry={entry} kind={kind} update={update} />}
+      {selected && <EntryEditor entry={entry} kind={kind} update={update} job={job} uses={uses} />}
     </li>
   );
 }
 
-function EntryEditor({ entry, kind, update }: { entry: Entry; kind: SectionKind; update: (fn: Mutator) => void }) {
+function EntryEditor({ entry, kind, update, job, uses }: { job: ResumeDoc["jobs"][number]; uses: number; entry: Entry; kind: SectionKind; update: (fn: Mutator) => void }) {
   const labels = FIELD_LABELS[kind];
+  const tailored = job.id !== BASE_JOB_ID;
+  const section = job.page.find(ps => ps.sectionId === entry.sectionId);
+  const placed = section?.items.find(i => i.entryId === entry.id);
   const { drafts, setDraft } = useContext(Drafts);
   const draft = drafts[entry.id] ?? {};
   const shown: Entry = { ...entry, ...draft };
@@ -381,7 +430,9 @@ function EntryEditor({ entry, kind, update }: { entry: Entry; kind: SectionKind;
     if (!dirty) return;
     update((d) => {
       const e = d.entries.find((x) => x.id === entry.id);
-      if (e) Object.assign(e, draft, {
+      if (!e) return;
+      const dest = tailored ? ((activeJob(d).overrides ??= {})[entry.id] = { ...shown }) : e;
+      Object.assign(dest, draft, {
         shortBullets: trimLines(shown.shortBullets),
         longBullets: trimLines(shown.longBullets),
       });
@@ -406,6 +457,11 @@ function EntryEditor({ entry, kind, update }: { entry: Entry; kind: SectionKind;
       }}
       onKeyDown={(e) => saveShortcut(e, save)}
     >
+      <p className="hint">{tailored ? 'Save changes for this job only.' : 'Editing the shared library.'} Used in {uses} resume{uses === 1 ? '' : 's'}.</p>
+      {tailored && job.overrides?.[entry.id] &&
+        <button type="button" disabled={dirty} onClick={() => update(d => {
+          delete activeJob(d).overrides![entry.id];
+        })}>Use shared wording</button>}
       <div className="grid2">
         {fields
           .filter(([, label]) => label)
@@ -453,17 +509,22 @@ function EntryEditor({ entry, kind, update }: { entry: Entry; kind: SectionKind;
         <button
           type="button"
           className="danger"
-          onClick={() =>
-            update((d) => {
-              setDraft(entry.id, null);
-              d.entries = d.entries.filter((x) => x.id !== entry.id);
-              for (const j of d.jobs) for (const ps of j.page) ps.items = ps.items.filter((i) => i.entryId !== entry.id);
-            })
-          }
+          onClick={async () => {
+            if (!await ask(`Delete "${entry.title}" from the library and all ${uses} resumes using it?`)) return;
+            setDraft(entry.id, null);
+            update(d => deleteEntries(d, [entry.id]));
+          }}
         >
-          Delete
+          Delete everywhere
         </button>
       </div>
+      {placed && <div className="row">
+        {[-1, 1].map(delta => <button key={delta} type="button" onClick={() => update(d => {
+          const ps = activeJob(d).page.find(s => s.id === section!.id);
+          if (ps) move(ps.items, placed.id, delta);
+        })}>{delta < 0 ? 'Move up' : 'Move down'}</button>)}
+        <button type="button" onClick={() => update(d => removePlacement(activeJob(d), entry.id))}>Remove from resume</button>
+      </div>}
     </form>
   );
 }
@@ -482,11 +543,11 @@ function useFolded() {
   const KEY = 'resume-editor:folded';
   const [folded, setFolded] = useState<Set<string>>(() => {
     try {
-      return new Set(JSON.parse(localStorage.getItem(KEY) ?? '[]') as string[]);
+      return new Set(JSON.parse(preferences.getItem(KEY) ?? '[]') as string[]);
     } catch {
       return new Set();
     }
   });
-  useEffect(() => localStorage.setItem(KEY, JSON.stringify([...folded])), [folded]);
+  useEffect(() => preferences.setItem(KEY, JSON.stringify([...folded])), [folded]);
   return [folded, setFolded] as const;
 }

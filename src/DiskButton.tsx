@@ -1,12 +1,40 @@
-import { useState } from 'react';
+import { ask } from './dialog';
+import { useDisclosure } from './ActionMenu';
 import type { DiskStatus, useDiskSync } from './persist';
 
 type Sync = ReturnType<typeof useDiskSync>;
 
 /** Toolbar button showing where your work is saved, with a popover to change it. */
 export function DiskButton({ sync }: { sync: Sync }) {
-  const [open, setOpen] = useState(false);
+  const { open, setOpen, anchor } = useDisclosure();
   const s = sync.status;
+
+  if (s.kind === 'blocked' || sync.cacheError) {
+    return (
+      <div className="popover-anchor" ref={anchor}>
+        <button className="disk disk-warn" onClick={() => setOpen(!open)} aria-expanded={open}>
+          {sync.cacheError || (s.kind === 'blocked' && s.conflict ? 'Save conflict' : 'Save failed')}
+        </button>
+        {open && <div className="popover" role="alert">
+          <p>{sync.cacheError || (s.kind === 'blocked' && s.error)}. Export a copy to keep your changes.</p>
+          <div className="row">
+            <button onClick={sync.exportCopy}>Export this copy</button>
+            {sync.cacheError ? <button onClick={async () => {
+              if (await ask('Reload the latest copy and discard changes in this tab?')) location.reload();
+            }}>Reload</button> : s.kind === 'blocked' && s.conflict ? <>
+              <button onClick={async () => {
+                if (await ask('Replace this tab’s work, including unsaved drafts, with the saved document?')) sync.retry('load');
+              }}>Load saved copy</button>
+              <button className="danger" onClick={async () => {
+                if (await ask('Overwrite the saved document with this tab’s work?')) sync.retry('replace');
+              }}>Keep this copy</button>
+            </> : <button onClick={() => sync.retry()}>Try again</button>}
+            {sync.isFile && <button onClick={sync.forgetFile}>Disconnect file</button>}
+          </div>
+        </div>}
+      </div>
+    );
+  }
 
   if (s.kind === 'file-reconnect') {
     // Browsers ask again for file access on each visit: one click, no picker.
@@ -19,7 +47,7 @@ export function DiskButton({ sync }: { sync: Sync }) {
 
   const { dot, label } = describe(s);
   return (
-    <div className="popover-anchor">
+    <div className="popover-anchor" ref={anchor}>
       <button className="disk" onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Where your work is saved">
         <span className={`dot ${dot}`} /> {label}
       </button>
@@ -32,7 +60,7 @@ export function DiskButton({ sync }: { sync: Sync }) {
                 Every change is saved to <b>resume.json</b> on this computer by the app, with a backup for each of the last 30 days.
                 No export needed.
               </p>
-              <p className="hint">Docker: kept in the <code>resume-data</code> volume. Desktop app: in the app's own data folder.</p>
+              <p className="hint">Desktop app: in the app's own data folder. <code>npm start</code>: in <code>./data</code>.</p>
             </>
           )}
           {s.kind === 'file' && (
@@ -46,7 +74,13 @@ export function DiskButton({ sync }: { sync: Sync }) {
               </div>
             </>
           )}
-          {s.kind === 'browser' && (
+          {s.kind === 'browser' && import.meta.env.VITE_MOBILE === '1' && (
+            <p>
+              Every change is saved inside the app on this device. Deleting the app erases it: use <b>File → Export JSON</b> to keep a copy
+              (it opens the share sheet, so you can save it to Files, Drive or email).
+            </p>
+          )}
+          {s.kind === 'browser' && import.meta.env.VITE_MOBILE !== '1' && (
             <>
               <p>
                 Right now your work is only saved <b>inside this browser</b>. Clearing browsing data would erase it.
@@ -63,7 +97,7 @@ export function DiskButton({ sync }: { sync: Sync }) {
                 </>
               ) : (
                 <p className="hint">
-                  Saving to a file needs Chrome or Edge. Otherwise, run the Docker or desktop version, which saves to disk on its own.
+                  Saving to a file needs Chrome or Edge. Otherwise, run the desktop version, which saves to disk on its own.
                 </p>
               )}
             </>
@@ -82,9 +116,9 @@ export function DiskButton({ sync }: { sync: Sync }) {
 function describe(s: DiskStatus): { dot: string; label: string } {
   switch (s.kind) {
     case 'checking':
-      return { dot: 'dot-local', label: 'Saved in browser' };
+      return { dot: 'dot-local', label: 'Checking storage…' };
     case 'browser':
-      return { dot: 'dot-local', label: 'Saved in browser only' };
+      return { dot: 'dot-local', label: import.meta.env.VITE_MOBILE === '1' ? 'Saved on this device' : 'Saved in browser only' };
     case 'server':
     case 'file': {
       const where = s.kind === 'server' ? 'to disk' : `to ${s.name}`;

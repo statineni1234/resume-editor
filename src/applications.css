@@ -1,0 +1,37 @@
+.app-back.modal-back { z-index: 45; }
+.app-dialog {
+  display: flex; flex-direction: column; overflow: hidden;
+  width: min(650px, 100%); max-height: 88dvh; min-width: 0;
+  background: white; color: #203a32; border-radius: 16px; outline: none;
+  box-shadow: 0 20px 65px #0d302c38; font-size: 14px; line-height: 1.5;
+}
+.app-dialog > header {
+  display: flex; gap: 6px; align-items: center;
+  padding: 14px 18px; border-bottom: 1px solid #dbe5df;
+}
+.app-dialog header button { color: #405f54; background: transparent; border: none; padding: 6px 10px; }
+.app-dialog header button[aria-pressed=true] { background: #daefe5; color: #115339; font-weight: 650; }
+.app-dialog .close-apps { margin-left: auto; }
+.app-body { padding: 20px 24px; overflow: auto; overflow-wrap: anywhere; }
+.app-body h2 { margin: 0; font-size: 21px; }
+.app-body p { margin: 8px 0; }
+.app-body small, .app-body p { color: #506a60; }
+.app-body section { border: 1px solid #dbe5df; padding: 14px; border-radius: 10px; margin: 12px 0; }
+.app-body summary { cursor: pointer; color: #23664d; margin: 6px 0; }
+.app-body label { display: block; margin-top: 10px; }
+.app-body input, .app-body textarea { margin-top: 4px; }
+.app-body pre { white-space: pre-wrap; max-height: 220px; overflow: auto; background: #f4f7f6; padding: 10px; font-size: 12px; }
+.app-body .check-warning { background: #fff4dd; padding: 7px 12px; border-radius: 6px; color: #814908; }
+.app-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.app-line strong, .app-line input { flex: 1; min-width: 100px; }
+.app-line select { max-width: 116px; }
+.app-dates { display: grid; gap: 6px; grid-template-columns: repeat(auto-fit, minmax(145px,1fr)); }
+.app .kw[aria-pressed=true], .app .pin[aria-pressed=true] { outline: 2px solid #42795e; outline-offset: 1px; }
+.app .library input[type=search] { margin: 8px 0; }
+.app .suggestions { font-size: 13px; }
+.app .suggestion button { flex: none; }
+@media(max-width: 520px) {
+  .app-body { padding: 14px; }
+  .app-dialog > header { padding: 10px 6px; gap: 2px; }
+  .app-dialog header button { padding: 6px; font-size: 12px; }
+}

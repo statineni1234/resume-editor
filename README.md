@@ -20,15 +20,15 @@ fit it to **1 or 2 pages**, and download the PDF. A second tab writes the matchi
 | Mode | Command | Open | LaTeX compiles with |
 |---|---|---|---|
 | GitHub Pages | nothing to install | the live site | TeX Live in your browser (WebAssembly) |
-| Docker | `docker compose up --build` | http://localhost:8080 | native `pdflatex` in the container (fastest) |
 | Local | `npm install` then `npm start` | http://localhost:8080 | your `pdflatex` if installed, else in-browser |
 | Desktop app | `npm install` then `npm run desktop` | opens a window | your `pdflatex` if installed, else in-browser |
 | Development | `npm run dev` (and `npm run server` alongside) | http://localhost:5173 | either |
 | Self-contained static build | `npm run build:artifact` → `dist-artifact/` (~57 MB) | any static host | in-browser engine shipped beside the page, no outside requests |
+| iPhone / Android app | `npm run build:mobile`, then `npx cap open ios` or `npx cap open android` (see below) | the app | TeX Live in WebAssembly inside the app, on the phone, offline |
 
 The **LaTeX** button in the toolbar picks the compiler: automatic (server when one answers, otherwise the
-browser), in-browser only, or a compile server at an address you give. The GitHub Pages site can use a Docker
-container running on your machine: enter `http://localhost:8080` there.
+browser), in-browser only, or a compile server at an address you give. The GitHub Pages site can use the server from
+`npm start` running on your machine: enter `http://localhost:8080` there.
 
 ## How fast compiling works
 
@@ -47,35 +47,93 @@ about 2–3 s after a first load of about 12 s (engine and fonts download once, 
 
 | You want to… | Do this |
 |---|---|
-| Tailor for a job | **+ New job** (copies the current page), fill in company and role, paste the job description |
-| See keyword coverage | Green keywords are on your page; amber ones are missing. Bars next to library entries show relevance |
-| Let it pick for you | **Auto-tailor this resume**: keeps all jobs (long for relevant, short for the rest), picks the best projects |
-| Add a section or entry to the page | Drag the dark **⠿** handle (section) or the **short** / **long** chip (entry) onto the page |
+| Tailor for a job | **+ New job** copies the current layout and pins, starts with shared wording and the base letter, and clears tracking details. Fill in company, role and job description |
+| See keyword coverage | Green keywords match the selected short or long versions. Click a keyword to find matching wording and add it or switch versions |
+| Let it pick for you | Pin entries to keep their versions. Choose **Preview auto-tailor**, check the proposed order, coverage and changes, then apply or cancel |
+| Add a section or entry to the page | Search the library by title, skill or bullet. Click a short or long chip, or drag entries and sections onto the page |
 | Create entries or sections | **+ Experience / + Project / …** under a section; **New section** at the bottom of the library |
-| Edit an entry or your name & contact | Click it, edit, then **Save** (or Ctrl+S). Nothing changes on the resume until you save; **Cancel** throws the edits away. Unsaved edits are kept (marked *unsaved*) if you close the editor |
+| Edit an entry or your name & contact | Click it, edit, then **Save** (or Ctrl+S). Nothing changes on the resume until you save; **Cancel** throws the edits away. Entry drafts survive switching tabs and jobs in this session. Save before reloading or downloading |
 | Tidy the left panel | **▾ / ▸** folds a section (or **Fold all / Expand all**); **«** hides the whole panel for more page room; drag the bar between the panel and the page to resize it (double-click resets). Clicking outside an open editor closes it |
 | Undo / redo | **Ctrl+Z** / **Ctrl+Shift+Z** (Cmd on a Mac), or **↶ ↷** in the toolbar. A burst of typing undoes as one step |
 | Switch an entry's version | Hover it on the page and click its **short/long** chip |
 | Reorder or remove | Drag; drag back onto the library to remove, or click **×** |
 | Fit to 1 or 2 pages | **Fit to: 1 page / 2 pages**; **Manual** gives a text-size slider (50–200%) |
-| Zoom the page | **− 100% +** above the page, or Ctrl + scroll over it (50–300%). Changes only the view, not the resume |
+| Zoom the page | **Fit** follows the available width. Use **− / +** or Ctrl + scroll for manual zoom |
 | Write the cover letter | **Cover letter** tab. `{{company}}`, `{{role}}`, `{{name}}` fill in; **+ Add** inserts your best-matching bullets |
 | Check it against an ATS | **ATS check** (next to Edit / PDF) reads the compiled PDF as plain text, the way applicant tracking systems do, and checks: readable text, name/email/phone/LinkedIn, standard section headings, reading order, dates on every job, one date style, joined letters or split words, length, and which job keywords made it into the text |
-| Get files | **PDF** view → **Download PDF**, or **.tex** for the LaTeX source |
-| Keep your work | It saves on every change, no export needed. The toolbar shows where (see below) |
+| Get files | **Download PDF** waits for the current version to compile. The adjacent menu contains the LaTeX source |
+| Keep your work | The toolbar shows the save destination, pending writes and conflicts |
+
+## Applications
+
+On **Base resume**, saving an entry updates its shared wording. For another job, saving an entry creates a job-specific version. **Use shared wording** removes that override. Name, contact details and section names are shared. **Remove from resume** changes only the current page. **Delete everywhere** removes the library entry from every job.
+
+Open **Applications** for three views.
+
+- **Review** checks company, role, letter placeholders, draft status, keyword coverage and page fit. Read the text extracted from each compiled PDF. **Download both PDFs** creates a ZIP containing only the two PDFs. **Download & mark applied** also records the application date and stage. Neither action submits an application.
+- **Tracker** filters jobs by employer, role or stage. Expand a job for its posting URL, deadline, application and interview dates, and notes.
+- **History** stores the last 30 automatic snapshots, named versions and archived ZIPs in this browser’s IndexedDB. Restoring a version replaces all jobs. Download an archived ZIP to retrieve the original files even after changing the library. Keep important ZIPs separately because clearing site data deletes this history.
+
+## Mobile app (iOS and Android)
+
+The phone app compiles LaTeX **on the device**, with the same engine as the web version: TeX Live compiled to
+WebAssembly, with every file it needs packed into the app (~58 MB). It needs no network, server or downloads,
+and makes the same PDF as the web version.
+
+| | iOS | Android |
+|---|---|---|
+| App shell | Capacitor (`ios/`) | Capacitor (`android/`) |
+| LaTeX engine | TeX Live WebAssembly in WKWebView | TeX Live WebAssembly in Android WebView |
+| Network needed to compile | No | No |
+| Download PDF / Export | Opens the share sheet (Save to Files, Mail, …) | Opens the share sheet (Drive, Gmail, …) |
+| Where your work is saved | Inside the app; removed only if you delete the app | Same |
+| Get a build without installing anything | **Actions → Mobile apps** → `resume-playground-ios-simulator` (Simulator only) | **Actions → Mobile apps** → `resume-playground-android` (an APK you can install) |
+| Build it yourself | macOS with Xcode, Node 24+ | Android Studio, Node 24+ |
+
+```bash
+npm install
+npm run build:mobile      # builds the page, packs the TeX engine into dist-mobile/, copies it into ios/ and android/
+npx cap open android      # or: npx cap open ios
+```
+
+Then press **Run** in Android Studio or Xcode. To put it on an iPhone, pick your Apple developer team under
+**Signing & Capabilities** in Xcode; to publish it, use Xcode's **Archive** and Android Studio's **Generate Signed Bundle**.
+
+Why not native `pdflatex`? iOS doesn't let apps run separate programs, so TeX would have to be rewritten as a
+library, and Android would need its own separate build. The WebAssembly engine already runs in both phones' web views.
+Measured on an emulated Pixel 7: the first compile takes about 5 s after the app opens. Later ones are faster.
 
 ## Where your work is saved
 
 | Running it as | Saved to | Notes |
 |---|---|---|
-| Docker | `resume.json` in the `resume-data` volume | Plus a backup per day for 30 days. Survives rebuilds; only `docker compose down -v` deletes it |
 | Desktop app | `resume.json` in the app's data folder | Plus daily backups |
 | `npm run server` | `./data/resume.json` (`--data` or `DATA_DIR` to change) | Plus daily backups |
 | GitHub page, Chrome or Edge | A save file you pick once (**Saved in browser only → Create save file…**) | Written on every change. When you come back, click **Reconnect** once (a browser rule). On another computer, **Open save file…** |
 | GitHub page, other browsers | This browser only | The app asks the browser not to evict it, but clearing browsing data erases it: use **Export** |
 
-The browser also keeps its own copy. When the app opens, whichever copy was changed last wins.
-**Export** / **Import** still work for moving everything elsewhere by hand.
+The editor compares saved copies before writing. If they disagree, open the warning in the toolbar and export your changes first. You can then load the saved version or explicitly keep the current copy. If another tab changed browser storage, export your work and reload. A failed read pauses automatic writes.
+
+Restart the Node server when upgrading. Saves require the revision from the latest read (`If-Match`) or `If-None-Match: *` for a new file. The server keeps the previous 30 versions alongside daily backups. **File → Export JSON** includes all jobs, overrides and tracking details. Browser history and PDF archives stay separate.
+
+## Regression checks
+
+Run `npm test` for server storage checks and `npm run build` for the production app. With Python Playwright, Chromium, native pdfLaTeX and Poppler’s `pdftotext` installed, run `python3 tests/editor.py -v`. The suite starts a temporary server and uses isolated data for each test. The Editor checks workflow runs these checks on pull requests.
+
+## Compile server security
+
+The compile server treats every document as untrusted, because LaTeX can read files.
+
+| Protection | Setting |
+|---|---|
+| TeX can't read or write outside its work folder, or run programs | `openin_any=p`, `openout_any=p`, `shell_escape=f` on every run |
+| Other websites can't use the server or read its results | Only the GitHub Pages site and the mobile apps get CORS access (add more with `RESUME_ALLOWED_ORIGINS=https://a.example,https://b.example`). The API answers only to `localhost` and IP addresses, which stops DNS-rebinding sites from posing as the server |
+| Other devices on your network can't reach it | Listens on `127.0.0.1` (`RESUME_HOST` changes it) |
+| Saved work answers to this computer only | `/api/doc` accepts only `localhost`, `127.x.x.x` and `::1` (add names with `RESUME_ALLOWED_HOSTS`) |
+
+To use it from another device on purpose, run with `RESUME_HOST=0.0.0.0` and add that device's page origin to
+`RESUME_ALLOWED_ORIGINS`. Anyone on that network can then compile documents on your machine and read or replace
+your saved resume, so only do this on a network you trust.
 
 ## Turning on GitHub Pages
 
@@ -95,7 +153,9 @@ The browser also keeps its own copy. When the app opens, whichever copy was chan
 | `src/Output.tsx`, `src/PdfView.tsx` | Preview/PDF pane; draws PDFs with pdf.js |
 | `server/` | Compile server (Node, no dependencies) that also serves the built app |
 | `electron/main.cjs` | Desktop window; starts the compile server on a private port |
-| `Dockerfile`, `.github/workflows/pages.yml` | Container with TeX Live; GitHub Pages deployment |
+| `.github/workflows/pages.yml` | GitHub Pages deployment |
+| `ios/`, `android/`, `capacitor.config.json`, `src/mobileShare.ts` | Mobile apps (Capacitor); share-sheet downloads |
+| `.github/workflows/mobile.yml` | Builds the Android APK and the iOS Simulator app |
 
 Built with React, Vite, TypeScript, dnd-kit, pdf.js and [Siglum](https://github.com/SiglumProject/siglum)
 (TeX Live in WebAssembly, MIT).
